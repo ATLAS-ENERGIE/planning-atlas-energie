@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="699b4459cb8c">
+<meta name="atlas-version" content="4d8505a27301">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -221,6 +221,7 @@ main{padding:0 18px 48px}
 </style>
 <style>
 .notice{margin:14px 18px 0;padding:10px 14px;border-radius:8px;border:1px solid color-mix(in srgb,var(--warn) 45%,var(--line));background:color-mix(in srgb,var(--warn) 9%,var(--surface));font-size:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.pt-box{display:grid;gap:10px;padding:10px 12px;border:1px dashed var(--line);border-radius:8px;background:var(--paper)}.pt-box[hidden]{display:none}
 .tchk{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));max-height:220px;overflow-y:auto;padding:2px}
 .tchk label{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-left:4px solid var(--c);border-radius:6px;padding:6px 8px;font-size:13.5px;color:var(--ink);cursor:pointer}
 .tchk input{width:18px;height:18px;accent-color:var(--accent)}
@@ -923,7 +924,8 @@ const stNames=i=>named(i).filter(isSTid).map(id=>teById(id).nom).join(', ');
 function assignedTo(i,t){const n=named(i);if(n.length)return n.indexOf(t.id)>=0;return !!i.equipeId&&i.equipeId===t.equipeId;}
 function teamOf(i){if(i.equipeId&&eqById(i.equipeId))return i.equipeId;const t=teById(named(i)[0]);return t?t.equipeId:'';}
 const colorOf=i=>stOnly(i)?ST_COL:eqColor(teamOf(i));
-const chName=i=>{const c=chById(i.chantierId);return c?c.nom:'Chantier supprimé';};
+const chOf=i=>chById(i.chantierId)||(i.chantierId?null:{id:'',nom:str(i.lieuNom)||'Intervention ponctuelle',adresse:str(i.adresse),contact:str(i.contact),client:'',statut:'',ponctuelle:true});
+const chName=i=>{const c=chOf(i);return c?c.nom:'Chantier supprimé';};
 const eqName=id=>{const e=eqById(id);return e?e.nom:'';};
 const inDay=(i,d)=>i.debut<=d&&i.fin>=d;
 function etat(i){if(i.statut==='Fait')return 'fait';if(i.statut==='Problème')return 'probleme';if(i.statut==='Reporté')return 'reporte';if(i.fin<S.today)return 'apointer';return '';}
@@ -944,7 +946,7 @@ function recompute(){
   }));
   R.sort((a,b)=>a.date.localeCompare(b.date)||a.le.localeCompare(b.le));
   S.R=R;const by={};R.forEach(r=>{(by[r.interventionId]=by[r.interventionId]||[]).push(r);});
-  S.I=S.it.filter(i=>isIso(i.debut)&&isIso(i.fin)&&i.fin>=i.debut&&chById(i.chantierId)).map(i=>{
+  S.I=S.it.filter(i=>isIso(i.debut)&&isIso(i.fin)&&i.fin>=i.debut&&(chById(i.chantierId)||!i.chantierId)).map(i=>{
     const p=S.pt[i.id]||{};const rs=by[i.id]||[];const last=rs.length?rs[rs.length-1]:null;
     const statut=last&&last.statut?last.statut:(ST_INT.indexOf(p.statut)>=0?p.statut:(p.fait?'Fait':''));
     return Object.assign({},i,{techIds:Array.isArray(i.techIds)?i.techIds.filter(x=>typeof x==='string'):[],
@@ -957,7 +959,7 @@ function recompute(){
 }
 const wkKey=d=>iso(monday(parse(d)));
 const isValid=(techId,date)=>!!S.val[techId+'_'+wkKey(date)];
-const rapChName=r=>{const c=chById(r.chantierId)||chById((S.it.find(i=>i.id===r.interventionId)||{}).chantierId);return c?c.nom:'Chantier supprimé';};
+const rapChName=r=>{const c=chById(r.chantierId)||chOf(S.it.find(i=>i.id===r.interventionId)||{chantierId:'?'});return c?c.nom:'Chantier supprimé';};
 const rapChId=r=>r.chantierId||(S.it.find(i=>i.id===r.interventionId)||{}).chantierId||'';
 const blob=id=>window.__atlasBlob?window.__atlasBlob(id):'/_blob/'+id;
 function photosHtml(ids,opt){opt=opt||{};if(!ids.length)return '';
@@ -1114,11 +1116,11 @@ const myRap=(i,me)=>i.rapports.filter(r=>r.techId===me.id);
 function aFaire(){const me=myTech();if(!me)return [];const lim=iso(addDays(parse(S.today),-30));
   return mine().filter(i=>i.fin<S.today&&i.fin>=lim&&!myRap(i,me).length&&i.statut!=='Fait').sort((a,b)=>a.fin.localeCompare(b.fin));}
 function card(i){
-  const c=chById(i.chantierId)||{};const me=myTech();
+  const c=chOf(i)||{};const me=myTech();
   const others=(named(i).length?named(i).map(id=>teById(id)):techs().filter(t=>t.equipeId===i.equipeId)).filter(t=>(!me||t.id!==me.id)&&!isST(t));
-  const stIci=me&&!isST(me)?S.I.filter(x=>x.chantierId===i.chantierId&&hasST(x)&&x.debut<=i.fin&&x.fin>=i.debut):[];
+  const stIci=me&&!isST(me)&&i.chantierId?S.I.filter(x=>x.chantierId===i.chantierId&&hasST(x)&&x.debut<=i.fin&&x.fin>=i.debut):[];
   const stTxt=stIci.map(x=>named(x).filter(isSTid).map(id=>{const t=teById(id);return t.nom+(t.poste?' ('+t.poste+')':'')+' · '+(x.debut===x.fin?fmtShort(x.debut):fmtShort(x.debut)+' au '+fmtShort(x.fin))+(t.tel?' · '+t.tel:'');}).join(', ')).join(' ; ');
-  const nDocs=S.docs.filter(d=>d.chantierId===i.chantierId&&!d.stId&&(!meST()||d.visibleST===true)).length;
+  const nDocs=i.chantierId?S.docs.filter(d=>d.chantierId===i.chantierId&&!d.stId&&(!meST()||d.visibleST===true)).length:0;
   const n=diff(i.debut,i.fin)+1;const e=etat(i);
   const maps=c.adresse?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.adresse)}`:'';
   const mr=me?myRap(i,me):[];const h=mr.reduce((s,r)=>s+r.heures,0);
@@ -1289,7 +1291,7 @@ function drawBureau(){
 /* ---------- Détail, rapports, fiche chantier ---------- */
 function openDrawer(id){
   const i=S.I.find(x=>x.id===id);if(!i)return;
-  const c=chById(i.chantierId)||{};const n=diff(i.debut,i.fin)+1;
+  const c=chOf(i)||{};const n=diff(i.debut,i.fin)+1;
   const maps=c.adresse?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.adresse)}`:'';
   const team=named(i).length?named(i).map(id=>teById(id)).filter(t=>!isST(t)):techs().filter(t=>t.equipeId===i.equipeId);
   const stL=named(i).map(id=>teById(id)).filter(isST);
@@ -1304,7 +1306,7 @@ function openDrawer(id){
      ${i.horaire?`<dt>Horaire</dt><dd>${esc(i.horaire)}</dd>`:''}
      ${c.adresse?`<dt>Adresse</dt><dd>${esc(c.adresse)}<br><a href="${esc(maps)}" target="_blank" rel="noopener">Ouvrir dans Google Maps</a></dd>`:''}
      ${c.contact?`<dt>Contact</dt><dd>${esc(c.contact)}</dd>`:''}
-     <dt>Chantier</dt><dd><button type="button" class="linkish" data-chantier="${esc(i.chantierId)}">${meST()?'Voir le chantier et ses documents':'Voir le fil, les heures et les documents du chantier'}</button></dd></dl>
+     ${!i.chantierId?'<dt>Type</dt><dd>Intervention ponctuelle (sans chantier)</dd>':`<dt>Chantier</dt><dd><button type="button" class="linkish" data-chantier="${esc(i.chantierId)}">${meST()?'Voir le chantier et ses documents':'Voir le fil, les heures et les documents du chantier'}</button></dd>`}</dl>
     ${i.consignes?`<p class="notes">${esc(i.consignes)}</p>`:''}
     <section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Rapports</h3>${i.heures?`<span class="hrs">${fmtH(i.heures)} au total</span>`:''}</div>
      ${canAdd?`<button class="btn primary" type="button" data-new-rap="${esc(i.id)}">${S.owner?'+ Ajouter un rapport':'+ Faire mon rapport'}</button>`:''}
@@ -1453,7 +1455,7 @@ function drawHeures(){
   const parCh={};W.forEach(r=>{const id=rapChId(r);(parCh[id]=parCh[id]||[]).push(r);});
   const m0=iso(S.weekStart).slice(0,7);const parChM={};S.R.filter(r=>r.date.slice(0,7)===m0).forEach(r=>{const id=rapChId(r);parChM[id]=(parChM[id]||0)+r.heures;});
   const chRows=Object.keys(parCh).sort((a,b)=>sum(parCh[b])-sum(parCh[a])).map(id=>{const c=chById(id);const by={};parCh[id].forEach(r=>{by[r.techId]=(by[r.techId]||0)+r.heures;});
-    return `<tr class="click" data-chantier="${esc(id)}"><td><b>${esc(c?c.nom:'Chantier supprimé')}</b></td><td>${Object.keys(by).map(t=>esc((teById(t)||{nom:'?'}).nom)+' '+fmtH(by[t])).join(', ')}</td><td class="num hrs">${fmtH(sum(parCh[id]))}</td><td class="num hrs">${fmtH(parChM[id]||0)}</td></tr>`;}).join('')||'<tr><td colspan="4" class="muted">Aucune heure saisie cette semaine.</td></tr>';
+    return `<tr ${id?`class="click" data-chantier="${esc(id)}"`:''}><td><b>${esc(c?c.nom:id?'Chantier supprimé':'Interventions ponctuelles')}</b></td><td>${Object.keys(by).map(t=>esc((teById(t)||{nom:'?'}).nom)+' '+fmtH(by[t])).join(', ')}</td><td class="num hrs">${fmtH(sum(parCh[id]))}</td><td class="num hrs">${fmtH(parChM[id]||0)}</td></tr>`;}).join('')||'<tr><td colspan="4" class="muted">Aucune heure saisie cette semaine.</td></tr>';
   const MOISL=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
   return `<div class="g-grid">
    <section class="box wide"><div class="box-h"><h2>Feuille d'heures</h2><div class="row">${S.dl?`<button class="btn" type="button" data-export="semaine">Exporter la semaine</button><button class="btn" type="button" data-export="mois">Exporter ${MOISL[S.weekStart.getMonth()]}</button>`:''}</div></div>
@@ -1476,7 +1478,7 @@ async function exportCsv(kind){
   const q=x=>{const s=String(x==null?'':x);return /[;"\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
   const head=['Date','Technicien','Équipe','Chantier','Client','Travaux','Heures','Statut','Observation','Photos','Semaine validée'];
   const lines=rs.map(r=>{const t=teById(r.techId)||{};const cid=rapChId(r);const c=chById(cid)||{};const it=S.I.find(i=>i.id===r.interventionId)||{};
-    return [fmtShort(r.date)+'/'+r.date.slice(0,4),t.nom||'',eqName(t.equipeId),c.nom||'Chantier supprimé',c.client||'',it.travaux||'',String(r.heures).replace('.',','),r.statut?ST_RAP_LBL[r.statut]:'',r.observation,r.photos.length,isValid(r.techId,r.date)?'oui':'non'].map(q).join(';');});
+    return [fmtShort(r.date)+'/'+r.date.slice(0,4),t.nom||'',eqName(t.equipeId),c.nom||(cid?'Chantier supprimé':(it.lieuNom||'Intervention ponctuelle')+(it.adresse?' ('+it.adresse+')':'')),c.client||'',it.travaux||'',String(r.heures).replace('.',','),r.statut?ST_RAP_LBL[r.statut]:'',r.observation,r.photos.length,isValid(r.techId,r.date)?'oui':'non'].map(q).join(';');});
   try{await S.dl.save({filename:name,data:'﻿'+head.join(';')+'\r\n'+lines.join('\r\n')});toast('Export enregistré.');}
   catch(e){if(!(e&&e.code==='declined'))toast('Export impossible ici.');}
 }
@@ -1497,14 +1499,16 @@ const optsTxt=(list,cur)=>list.map(x=>`<option value="${esc(x)}" ${x===cur?'sele
 const swatches=cur=>`<fieldset class="sw"><legend>Couleur dans le planning</legend>${PALETTE.map((c,k)=>`<label for="sw-${k}"><input type="radio" name="couleur" id="sw-${k}" value="${c}" ${c===cur?'checked':''}><span style="--c:${c}" title="Couleur ${k+1}"></span></label>`).join('')}</fieldset>`;
 
 function interForm(i,preset){
-  if(!S.ch.length){toast('Crée d\'abord un chantier dans l\'onglet Bureau.');S.view='bureau';render();return;}
   preset=preset||{};const d0=preset.date||iso(S.weekStart);
-  const x=i||{chantierId:preset.chantierId||'',equipeId:preset.equipeId||'',techIds:preset.techId?[preset.techId]:[],debut:d0,fin:d0,horaire:'',travaux:'',consignes:''};
+  const x=Object.assign({lieuNom:'',adresse:'',contact:''},i||{chantierId:preset.chantierId||'',equipeId:preset.equipeId||'',techIds:preset.techId?[preset.techId]:[],debut:d0,fin:d0,horaire:'',travaux:'',consignes:''});
   const chs=S.ch.filter(c=>c.statut!=='Terminé'||c.id===x.chantierId);
   const sl=sts().map(t=>`<label for="tk-${esc(t.id)}" style="--c:${ST_COL}"><input type="checkbox" id="tk-${esc(t.id)}" name="tk" value="${esc(t.id)}" ${x.techIds.indexOf(t.id)>=0?'checked':''}>${esc(t.nom)}</label>`).join('');
   const tl=techs().map(t=>`<label for="tk-${esc(t.id)}" style="--c:${eqColor(t.equipeId)}"><input type="checkbox" id="tk-${esc(t.id)}" name="tk" value="${esc(t.id)}" ${x.techIds.indexOf(t.id)>=0?'checked':''}>${esc(t.nom)}</label>`).join('');
   modal(i?'Modifier l\'intervention':'Nouvelle intervention',`
-   <label class="fld" for="f-ch">Chantier<select id="f-ch" name="chantierId">${optsId(chs,x.chantierId,'Choisir un chantier')}</select></label>
+   <label class="fld" for="f-ch">Chantier<select id="f-ch" name="chantierId">${optsId(chs,x.chantierId,'Intervention ponctuelle (sans chantier)')}</select></label>
+   <div id="f-pt" class="pt-box" ${x.chantierId?'hidden':''}><label class="fld" for="f-ln">Client ou lieu<input type="text" id="f-ln" name="lieuNom" maxlength="120" value="${esc(x.lieuNom)}" placeholder="Ex. Mme Martin, dépannage chaudière"></label>
+    <label class="fld" for="f-ad">Adresse<input type="text" id="f-ad" name="adresse" maxlength="200" value="${esc(x.adresse)}" placeholder="Ex. 12 rue des Vosges, 57400 Sarrebourg"></label>
+    <label class="fld" for="f-ct">Contact sur place<input type="text" id="f-ct" name="contact" maxlength="120" value="${esc(x.contact)}" placeholder="Nom et téléphone"></label></div>
    <label class="fld" for="f-eq">Équipe<select id="f-eq" name="equipeId">${optsId(S.eq,x.equipeId,'Aucune')}</select></label>
    <div class="fld">Techniciens (ne coche personne pour envoyer toute l'équipe)<div class="tchk">${tl||'<span class="muted">Aucun technicien enregistré.</span>'}</div></div>
    ${sl?`<div class="fld">Sous-traitant<div class="tchk">${sl}</div></div>`:''}
@@ -1515,13 +1519,14 @@ function interForm(i,preset){
    <label for="f-nt" style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="f-nt" name="notif" checked> Prévenir les techniciens concernés (notification sur leur téléphone)</label>`,
   async f=>{const techIds=[].slice.call(f.querySelectorAll('input[name="tk"]:checked')).map(c=>c.value);
     const o={chantierId:v(f,'chantierId'),equipeId:v(f,'equipeId'),techIds,debut:v(f,'debut'),fin:v(f,'fin'),horaire:v(f,'horaire'),travaux:v(f,'travaux'),consignes:v(f,'consignes')};
-    if(!o.chantierId)return 'Choisis un chantier.';if(!isIso(o.debut)||!isIso(o.fin))return 'Renseigne les deux dates.';if(o.fin<o.debut)return 'La date de fin doit être après la date de début.';
+    if(!o.chantierId){o.lieuNom=v(f,'lieuNom');o.adresse=v(f,'adresse');o.contact=v(f,'contact');if(!o.lieuNom&&!o.adresse)return 'Indique le client ou l\'adresse de l\'intervention, ou choisis un chantier.';}if(!isIso(o.debut)||!isIso(o.fin))return 'Renseigne les deux dates.';if(o.fin<o.debut)return 'La date de fin doit être après la date de début.';
     if(!o.equipeId&&!techIds.length)return 'Choisis une équipe, un technicien ou un sous-traitant.';
     if(i&&i.exemple)o.exemple=true;
     window.__atlasNotif=!!(f.elements.notif&&f.elements.notif.checked);
     const ref=i?coll('interventions').doc(i.id):coll('interventions').doc();
     const ok=await write(ref,o,'plan');if(ok)toast(i?'Intervention modifiée.':'Intervention ajoutée.');return ok?true:undefined;},
   {onReady:f=>{f.elements.debut.addEventListener('change',()=>{if(f.elements.fin.value<f.elements.debut.value)f.elements.fin.value=f.elements.debut.value;});
+    f.elements.chantierId.addEventListener('change',()=>{f.querySelector('#f-pt').hidden=!!f.elements.chantierId.value;});
     f.querySelectorAll('input[name="tk"]').forEach(c=>c.addEventListener('change',()=>{if(c.checked&&!f.elements.equipeId.value){const t=teById(c.value);if(t&&eqById(t.equipeId))f.elements.equipeId.value=t.equipeId;}}));}});
 }
 function equipeForm(e){
