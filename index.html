@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="52d56fb89d29">
+<meta name="atlas-version" content="f8e49164bf51">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -1051,21 +1051,21 @@ function drawSemaine(){
   let h='<div class="scroll"><div class="wk"><div class="hd"><div class="d">'+(S.mode==='equipes'?'Équipe':'Technicien')+'</div></div>';
   days.forEach((d,k)=>{const dd=parse(d);h+=`<div class="hd ${d===S.today?'today':''}"><div class="d">${JOURS[k]}</div><div class="n">${dd.getDate()} <span>${MOIS[dd.getMonth()]}</span></div></div>`;});
   const f=S.filtre,fv=f.slice(2);
-  const cells=(match,attrs)=>days.map(d=>{const its=sortDay(S.I.filter(i=>inDay(i,d)&&match(i)));
-    return `<div class="cell ${d===S.today?'today':''}">${its.map(i=>chip(i,d,{who:S.mode==='equipes'})).join('')}${S.owner?`<button type="button" class="add" ${attrs} data-add-day="${d}" aria-label="Ajouter une intervention le ${fmtIso(d)}">+</button>`:''}</div>`;}).join('');
+  const cells=(match,attrs,ment)=>days.map(d=>{const its=sortDay(S.I.filter(i=>inDay(i,d)&&match(i)));
+    return `<div class="cell ${d===S.today?'today':''}">${its.map(i=>chip(i,d,{who:S.mode==='equipes'})).join('')}${ment?entsJour(d).filter(ment).map(e=>chipEnt(e,{q:S.mode==='equipes'?nomInt(e.intervenantId):''})).join(''):''}${S.owner?`<button type="button" class="add" ${attrs} data-add-day="${d}" aria-label="Ajouter une intervention le ${fmtIso(d)}">+</button>`:''}</div>`;}).join('');
   if(S.mode==='equipes'){
     let eqs=S.eq.slice();if(f[0]==='e')eqs=eqs.filter(e=>e.id===fv);if(f[0]==='t'){const t=teById(fv);eqs=eqs.filter(e=>t&&e.id===t.equipeId);}
     if(!eqs.length)return '<div class="empty">Aucune équipe à afficher.</div>';
     eqs.forEach(e=>{const membres=techs().filter(t=>t.equipeId===e.id).map(t=>t.nom).join(', ');
       h+=`<div class="rn" style="--c:${col(e.couleur)}"><i></i><div><b>${esc(e.nom)}</b>${membres?`<span>${esc(membres)}</span>`:''}</div></div>`;
-      h+=cells(i=>teamOf(i)===e.id,`data-add-eq="${esc(e.id)}"`);});
+      h+=cells(i=>teamOf(i)===e.id,`data-add-eq="${esc(e.id)}"`,x=>{const t=teById(x.intervenantId);return !!t&&!isST(t)&&t.equipeId===e.id;});});
   } else {
     let ts=techs();if(f[0]==='e')ts=ts.filter(t=>t.equipeId===fv);if(f[0]==='t')ts=ts.filter(t=>t.id===fv);
     if(!ts.length)return '<div class="empty">Aucun technicien à afficher.</div>';
     let cur=null;
     ts.forEach(t=>{const te=eqById(t.equipeId)?t.equipeId:'';if(te!==cur){cur=te;h+=`<div class="grp" style="--c:${eqColor(cur)}"><i></i>${esc(eqName(cur)||'Sans équipe')}</div>`;}
       h+=`<div class="rn" style="--c:${eqColor(t.equipeId)}"><i></i><div><b>${esc(t.nom)}</b>${t.poste?`<span>${esc(t.poste)}</span>`:''}</div></div>`;
-      h+=cells(i=>assignedTo(i,t),`data-add-eq="${esc(te)}" data-add-tech="${esc(t.id)}"`);});
+      h+=cells(i=>assignedTo(i,t),`data-add-eq="${esc(te)}" data-add-tech="${esc(t.id)}"`,x=>x.intervenantId===t.id);});
   }
   return h+'</div></div>';
 }
@@ -1074,7 +1074,8 @@ function drawAgenda(){
   let h='<div class="agenda">';
   for(let k=0;k<6;k++){const d=iso(addDays(S.weekStart,k));
     const its=sortDay(S.I.filter(i=>inDay(i,d)&&passFiltre(i)&&!(S.owner&&stOnly(i))));
-    h+=`<section class="agd ${d===S.today?'today':''}"><h3>${JOURS[k]} ${fmtD(parse(d))}${d===S.today?' <b class="st warn">Aujourd\'hui</b>':''}</h3>${its.length?its.map(i=>chip(i,d,{q:eqName(teamOf(i)),who:true})).join(''):'<div class="none">Rien de prévu</div>'}</section>`;}
+    const en=entsJour(d).filter(x=>{const t=teById(x.intervenantId);if(!t||isST(t))return false;const f=S.filtre;if(!f)return true;return f[0]==='e'?t.equipeId===f.slice(2):t.id===f.slice(2);});
+    h+=`<section class="agd ${d===S.today?'today':''}"><h3>${JOURS[k]} ${fmtD(parse(d))}${d===S.today?' <b class="st warn">Aujourd\'hui</b>':''}</h3>${its.length||en.length?its.map(i=>chip(i,d,{q:eqName(teamOf(i)),who:true})).join('')+en.map(x=>chipEnt(x,{q:nomInt(x.intervenantId)})).join(''):'<div class="none">Rien de prévu</div>'}</section>`;}
   return h+'</div>';
 }
 
@@ -1096,13 +1097,14 @@ function drawSTgrid(L,f,fv){
   const rows=(f[0]==='t'&&isSTid(fv))?L.filter(t=>t.id===fv):L;
   if(narrow()){let h='<div class="agenda">';
     days.forEach((d,k)=>{const its=sortDay(S.I.filter(i=>inDay(i,d)&&rows.some(t=>assignedTo(i,t))));
-      h+=`<section class="agd ${d===S.today?'today':''}"><h3>${JOURS[k]} ${fmtD(parse(d))}${d===S.today?' <b class="st warn">Aujourd\'hui</b>':''}</h3>${its.length?its.map(i=>chip(i,d,{q:stNames(i)})).join(''):'<div class="none">Rien de prévu</div>'}</section>`;});
+      const en=entsJour(d).filter(e=>rows.some(t=>t.id===e.intervenantId));
+      h+=`<section class="agd ${d===S.today?'today':''}"><h3>${JOURS[k]} ${fmtD(parse(d))}${d===S.today?' <b class="st warn">Aujourd\'hui</b>':''}</h3>${its.length||en.length?its.map(i=>chip(i,d,{q:stNames(i)})).join('')+en.map(e=>chipEnt(e,{q:nomInt(e.intervenantId)})).join(''):'<div class="none">Rien de prévu</div>'}</section>`;});
     return h+'</div>';}
   let h='<div class="scroll"><div class="wk"><div class="hd"><div class="d">Sous-traitant</div></div>';
   days.forEach((d,k)=>{const dd=parse(d);h+=`<div class="hd ${d===S.today?'today':''}"><div class="d">${JOURS[k]}</div><div class="n">${dd.getDate()} <span>${MOIS[dd.getMonth()]}</span></div></div>`;});
   rows.forEach(t=>{h+=`<div class="rn" style="--c:${ST_COL}"><i></i><div><b>${esc(t.nom)}</b>${t.poste?`<span>${esc(t.poste)}</span>`:''}</div></div>`;
     h+=days.map(d=>{const its=sortDay(S.I.filter(i=>inDay(i,d)&&assignedTo(i,t)));
-      return `<div class="cell ${d===S.today?'today':''}">${its.map(i=>chip(i,d,{})).join('')}<button type="button" class="add" data-add-tech="${esc(t.id)}" data-add-day="${d}" aria-label="Ajouter une intervention le ${fmtIso(d)}">+</button></div>`;}).join('');});
+      return `<div class="cell ${d===S.today?'today':''}">${its.map(i=>chip(i,d,{})).join('')}${entsJour(d,t.id).map(e=>chipEnt(e)).join('')}<button type="button" class="add" data-add-tech="${esc(t.id)}" data-add-day="${d}" aria-label="Ajouter une intervention le ${fmtIso(d)}">+</button></div>`;}).join('');});
   return h+'</div></div>';
 }
 
@@ -1148,8 +1150,11 @@ function drawMoi(){
     if(md.length)h+=`<div class="sec">Mes documents (contrats, OS)${nv?` <b class="st warn">${nv} nouveau${nv>1?'x':''}</b>`:''}</div><div class="box"><div class="docs">${md.map(docHtml).join('')}</div></div>`;}
   h+=entMoiHtml();
   if(late.length)h+=`<div class="sec">Rapports à faire <b class="st warn">${late.length}</b></div><div class="cards">${late.map(card).join('')}</div>`;
-  h+=`<div class="sec">Aujourd'hui · ${fmtIso(S.today)}</div>`+(today.length?`<div class="cards">${today.map(card).join('')}</div>`:'<div class="empty">Rien de prévu aujourd\'hui.</div>');
-  h+=`<div class="sec">Les 14 prochains jours</div>`+(next.length?`<div class="cards">${next.map(card).join('')}</div>`:'<div class="empty">Rien de prévu pour l\'instant.</div>');
+  const eAuj=entsVus().filter(e=>e.rdv===S.today).sort((a,b)=>String(a.rdvH||'').localeCompare(String(b.rdvH||'')));
+  const eNext=entsVus().filter(e=>isIso(e.rdv)&&e.rdv>S.today&&e.rdv<=lim);
+  const nextAll=next.map(i=>({d:i.debut,h:i.horaire,html:card(i)})).concat(eNext.map(e=>({d:e.rdv,h:e.rdvH||'',html:carteEnt(e,{titre:1}).replace('<div class="when">Entretien chaudière','<div class="when">'+esc(fmtIso(e.rdv))+' · Entretien chaudière')}))).sort((a,b)=>a.d.localeCompare(b.d)||String(a.h).localeCompare(String(b.h)));
+  h+=`<div class="sec">Aujourd'hui · ${fmtIso(S.today)}</div>`+(today.length||eAuj.length?`<div class="cards">${today.map(card).join('')}${eAuj.map(e=>carteEnt(e,{titre:1})).join('')}</div>`:'<div class="empty">Rien de prévu aujourd\'hui.</div>');
+  h+=`<div class="sec">Les 14 prochains jours</div>`+(nextAll.length?`<div class="cards">${nextAll.map(x=>x.html).join('')}</div>`:'<div class="empty">Rien de prévu pour l\'instant.</div>');
   return h;
 }
 
@@ -1766,20 +1771,25 @@ function drawEntretiens(){
     h+=`<div class="box tblw"><table class="tbl ent-t"><thead><tr><th>N°</th><th>Occupant</th><th>Téléphone</th><th>Chaudière</th><th>Intervenant</th><th>RDV</th><th>État</th><th></th></tr></thead><tbody>${V.map(e=>{const a=derniereAtt(e);
       return `<tr class="click" data-ent="${esc(e.id)}" data-q="${q(e)}"><td class="num">${esc(pad3(e.num))}</td><td><b>${esc(e.nom||'Sans nom')}</b><div class="muted">${esc(lieu(e))}</div></td><td class="num">${esc(e.tel||'')}</td><td>${esc(chaudTxt(e))}</td><td>${esc(nomInt(e.intervenantId))}</td><td>${esc(rdvTxt(e))}</td><td>${tagEnt(e)}${a&&a.attente?'<div class="muted">envoi en attente</div>':''}</td><td>${a&&a.fichier?`<button class="btn" type="button" data-att-open="${esc(a.id)}">PDF</button>`:''}</td></tr>`;}).join('')}</tbody></table></div>`;
   }else{
-    h+=`<div class="cards">${V.map(e=>{const x=etatEnt(e);const a=derniereAtt(e);
-      return `<article class="card ent-card" data-q="${q(e)}" style="--c:${x.c==='ok'?'var(--ok)':x.c==='bad'?'var(--bad)':x.c==='warn'?'var(--warn)':x.k==='rdv'?'#2f6fdf':'var(--line)'}">
-        <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><h3>${esc(e.nom||'Sans nom')}</h3>${tagEnt(e)}</div>
-        <div class="info"><div>${esc(lieu(e))}</div>${chaudTxt(e)?`<div><span>Chaudière :</span> ${esc(chaudTxt(e))}</div>`:''}${e.rdv?`<div><span>RDV :</span> <b>${esc(rdvTxt(e))}</b></div>`:''}${own?`<div><span>Intervenant :</span> ${esc(nomInt(e.intervenantId))}</div>`:''}${a&&a.attente?'<div class="muted">Attestation faite, envoi en attente de réseau</div>':''}</div>
-        <div class="acts">${!a?`<button class="btn primary" type="button" data-att-new="${esc(e.id)}">Faire l'attestation</button>`:''}${e.tel?`<a class="btn" href="${esc(telHref(e.tel))}">Appeler</a>`:''}<button class="btn" type="button" data-ent="${esc(e.id)}">Fiche${e.rdv?'':' / RDV'}</button>${e.adresse?`<a class="btn" href="${esc(mapsUrl(e))}" target="_blank" rel="noopener">Itinéraire</a>`:''}</div></article>`;}).join('')}</div>`;}
+    h+=`<div class="cards">${V.map(e=>carteEnt(e,{own})).join('')}</div>`;}
   return h;
 }
+function carteEnt(e,o){o=o||{};const x=etatEnt(e);const a=derniereAtt(e);
+  return `<article class="card ent-card" data-q="${esc([e.num,e.nom,e.adresse,e.cp,e.ville,e.tel,e.marque,e.modele].join(' ').toLowerCase())}" style="--c:${x.c==='ok'?'var(--ok)':x.c==='bad'?'var(--bad)':x.c==='warn'?'var(--warn)':x.k==='rdv'?ENT_COL:'var(--line)'}">
+    ${o.titre?`<div class="when">Entretien chaudière${e.rdvH?' · '+esc(e.rdvH):''}</div>`:''}
+    <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><h3>${esc(e.nom||'Sans nom')}</h3>${tagEnt(e)}</div>
+    <div class="info"><div>${esc(lieu(e))}</div>${chaudTxt(e)?`<div><span>Chaudière :</span> ${esc(chaudTxt(e))}</div>`:''}${e.rdv&&!o.titre?`<div><span>RDV :</span> <b>${esc(rdvTxt(e))}</b></div>`:''}${o.own?`<div><span>Intervenant :</span> ${esc(nomInt(e.intervenantId))}</div>`:''}${e.notes?`<div><span>Accès :</span> ${esc(e.notes)}</div>`:''}${a&&a.attente?'<div class="muted">Attestation faite, envoi en attente de réseau</div>':''}</div>
+    <div class="acts">${!a?`<button class="btn primary" type="button" data-att-new="${esc(e.id)}">Faire l'attestation</button>`:''}${e.tel?`<a class="btn" href="${esc(telHref(e.tel))}">Appeler</a>`:''}<button class="btn" type="button" data-ent="${esc(e.id)}">Fiche${e.rdv?'':' / RDV'}</button>${e.adresse?`<a class="btn" href="${esc(mapsUrl(e))}" target="_blank" rel="noopener">Itinéraire</a>`:''}</div></article>`;}
+/* Rendez-vous d'entretien dans les plannings */
+const ENT_COL='#c2410c';
+function entsJour(d,techId){return (S.owner?S.en:entsVus()).filter(e=>e.rdv===d&&(!techId||e.intervenantId===techId)).sort((a,b)=>String(a.rdvH||'').localeCompare(String(b.rdvH||'')));}
+function chipEnt(e,o){o=o||{};const k=etatEnt(e).k;const fini=k==='fait'||k==='anomalie'||k==='danger';
+  return `<button type="button" class="chip" data-ent="${esc(e.id)}" style="--c:${ENT_COL}">${o.q?`<span class="q">${esc(o.q)}</span>`:''}<span class="t">Entretien chaudière</span><span class="s">${esc(e.nom||'')}${e.ville?' · '+esc(e.ville):''}</span>${e.rdvH||fini?`<span class="m">${e.rdvH?`<span>${esc(e.rdvH)}</span>`:''}${fini?tagEnt(e):''}</span>`:''}</button>`;}
 function filtrerEnt(){const q=S.entF.q.trim().toLowerCase();document.querySelectorAll('[data-q]').forEach(r=>{r.hidden=!!q&&r.dataset.q.indexOf(q)<0;});}
 function entMoiHtml(){
   const L=entsVus();if(!L.length)return '';
-  const auj=L.filter(e=>e.rdv===S.today&&!derniereAtt(e));const n=L.filter(e=>etatEnt(e).k==='aplanifier').length;const p=L.filter(e=>etatEnt(e).k==='passe').length;
-  return `<div class="sec">Entretiens de chaudières</div><div class="box" style="padding:12px 14px;display:grid;gap:8px">
-    ${auj.length?auj.map(e=>`<div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div><b>${esc(e.rdvH||'Aujourd\'hui')} · ${esc(e.nom)}</b><div class="muted">${esc(lieu(e))}</div></div><button class="btn primary" type="button" data-att-new="${esc(e.id)}">Faire l'attestation</button></div>`).join(''):'<div class="muted">Pas de rendez-vous d\'entretien aujourd\'hui.</div>'}
-    <div class="row" style="align-items:center;gap:8px;flex-wrap:wrap">${n?`<b class="st warn">${n} à planifier</b>`:''}${p?`<b class="st warn">${p} RDV passé${p>1?'s':''} sans attestation</b>`:''}<span class="sp"></span><button class="btn" type="button" data-view="entretiens">Voir mes entretiens</button></div></div>`;
+  const n=L.filter(e=>etatEnt(e).k==='aplanifier').length;const p=L.filter(e=>etatEnt(e).k==='passe').length;const f=L.filter(e=>passeF(e,'fait')).length;
+  return `<div class="box" style="padding:10px 14px;margin-top:12px"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><b>Entretiens de chaudières</b><span class="muted">${f} / ${L.length} faits</span>${n?`<b class="st warn">${n} à planifier</b>`:''}${p?`<b class="st warn">${p} RDV passé${p>1?'s':''} sans attestation</b>`:''}<span class="sp"></span><button class="btn" type="button" data-view="entretiens">Voir mes entretiens</button></div></div>`;
 }
 
 /* ---------- Fiche d'une chaudière ---------- */
