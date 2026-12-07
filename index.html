@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="atlas-version" content="795b0ae7cea1">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -548,8 +549,19 @@ function majBar(){
   const b=document.getElementById('ab-n'),i=document.getElementById('ab-i');
   if(b){const p=PUSH?Notification.permission:'';b.hidden=!PUSH||p==='denied'||(p==='granted'&&LS.get('atlas-push')==='1');}
   if(i)i.hidden=!installEvt||STANDALONE;
-  const c=document.getElementById('atlas-cta');if(c)c.hidden=!((b&&!b.hidden)||(i&&!i.hidden));
+  const u=document.getElementById('ab-u');if(u)u.hidden=!majDispo;
+  const c=document.getElementById('atlas-cta');if(c)c.hidden=!((b&&!b.hidden)||(i&&!i.hidden)||(u&&!u.hidden));
 }
+/* Mise à jour de l'appli : on compare le numéro de version de la page en ligne avec celui de la page ouverte. */
+const VERSION=((document.querySelector('meta[name="atlas-version"]')||{}).content)||'';
+var majDispo=false,derniereVerif=0;
+async function verifVersion(){
+  if(!VERSION||!CFG.api)return false;derniereVerif=Date.now();
+  try{const t=await fetch(location.pathname+'?maj='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'');
+    const m=/name="atlas-version" content="([0-9a-f]{12})"/.exec(t);majDispo=!!(m&&m[1]!==VERSION);}catch(e){}
+  majBar();return majDispo;}
+async function mettreAJour(){toast('Mise à jour de l\'appli…');try{await fetch(location.pathname,{cache:'reload'});}catch(e){}setTimeout(()=>location.reload(),300);}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-derniereVerif>15*60000)verifVersion();});
 /* Réglage des notifications (onglet Bureau) */
 async function boiteNotif(box){
   box.dataset.ok='1';
@@ -703,16 +715,18 @@ async function setup(){
     <button type="button" id="ab-m" title="Paramètres" aria-label="Paramètres">${IC('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>')}<span class="lb">Paramètres</span></button>`;
   const hd=document.querySelector('header.top');(hd||document.body).appendChild(bar);
   const cta=document.createElement('div');cta.id='atlas-cta';cta.hidden=true;
-  cta.innerHTML=`<button type="button" class="on" id="ab-n" hidden>🔔 Activer les notifications</button><button type="button" class="on" id="ab-i" hidden>Installer l'appli</button>`;
+  cta.innerHTML=`<button type="button" class="on" id="ab-u" hidden>Nouvelle version de l'appli : mettre à jour</button><button type="button" class="on" id="ab-n" hidden>🔔 Activer les notifications</button><button type="button" class="on" id="ab-i" hidden>Installer l'appli</button>`;
+  cta.querySelector('#ab-u').onclick=()=>mettreAJour();
   if(hd&&hd.parentNode)hd.parentNode.insertBefore(cta,hd.nextSibling);else document.body.appendChild(cta);
   cta.querySelector('#ab-n').onclick=()=>activerNotifs(true);
   cta.querySelector('#ab-i').onclick=async()=>{if(!installEvt)return;installEvt.prompt();try{await installEvt.userChoice;}catch(e){}installEvt=null;majBar();};
   majBar();if(PUSH&&Notification.permission==='granted')activerNotifs(false);
   bar.querySelector('#ab-m').onclick=()=>parametres();
   bar.querySelector('#ab-s').onclick=async()=>{const b=bar.querySelector('#ab-s');b.disabled=true;b.classList.add('spin');
-    try{apply(await rpc('sync',-1,token));toast('Planning à jour.');}catch(e){toast(msg(e));}
+    try{apply(await rpc('sync',-1,token));if(await verifVersion()){mettreAJour();return;}toast('Planning et appli à jour.');}catch(e){toast(msg(e));}
     b.disabled=false;b.classList.remove('spin');};
   if(mode==='bureau'&&PHONE)document.documentElement.classList.add('atlas-lecture');
+  setTimeout(verifVersion,8000);
   ready();
 }
 
