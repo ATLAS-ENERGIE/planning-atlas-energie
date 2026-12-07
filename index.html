@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="795b0ae7cea1">
+<meta name="atlas-version" content="52d56fb89d29">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -839,6 +839,7 @@ window.__atlasDoc={
     setTimeout(()=>URL.revokeObjectURL(url),120000);},
   remove:id=>{rpc('deletePhoto',id,token).catch(()=>{});},
   uploadPdf:async(blob,nom)=>{const b64=await toB64(blob);try{const r=await rpc('uploadDoc',b64,nom,token);return Object.assign({nom},r);}catch(e){throw new Error(clean(e));}},
+  confirmerRdv:async id=>{try{const r=await rpc('confirmerRdv',id,token);try{await sync(true);}catch(x){}return r;}catch(e){throw new Error(clean(e));}},
   envoyer:async(id,roles)=>{try{const r=await rpc('envoyerAttestation',id,roles,token);sync(true);return r;}catch(e){throw new Error(clean(e));}},
   vu:id=>{rpc('marquerVu',id,token).then(()=>sync(true)).catch(()=>{});}
 };
@@ -1704,6 +1705,13 @@ const mapsUrl=e=>`https://www.google.com/maps/search/?api=1&query=${encodeURICom
 const lieu=e=>[e.adresse,[e.cp,e.ville].filter(Boolean).join(' ')].filter(Boolean).join(', ');
 const intervenants=()=>techs().concat(sts());
 const nomInt=id=>{const t=teById(id);return t?t.nom:'';};
+const SUR_TEL=/Android|iPhone|iPad/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const mobileDe=e=>[e.tel,e.tel2].map(x=>String(x||'')).find(x=>/^(\+33[67]|0[67])/.test(x.replace(/[\s.]/g,'')))||'';
+const jourLong=s=>{const d=parse(s);return JOURS[(d.getDay()+6)%7].toLowerCase()+' '+d.getDate()+' '+MOISL2[d.getMonth()];};
+function smsRdv(e){const n=mobileDe(e);if(!n||!isIso(e.rdv))return '';
+  const t=`Bonjour, Atlas Énergie vous confirme le rendez-vous pour l'entretien annuel de votre chaudière le ${jourLong(e.rdv)}${/^\d{1,2}:\d{2}/.test(e.rdvH||'')?' à '+Number(e.rdvH.split(':')[0])+'h'+e.rdvH.split(':')[1].slice(0,2):''}, au ${lieu(e)}. En cas d'empêchement, appelez le 03 87 23 51 87. Merci.`;
+  return 'sms:'+n.replace(/[^\d+]/g,'')+'?&body='+encodeURIComponent(t);}
+const confOk=e=>!!(e.rdvConfirme&&e.rdvConfirme.rdv===e.rdv&&(e.rdvConfirme.rdvH||'')===(e.rdvH||''));
 
 /* Ce que voit la personne connectée (ou le sous-traitant en aperçu) */
 function entsVus(){if(S.owner)return S.en;const me=myTech();return me?S.en.filter(e=>e.intervenantId===me.id):[];}
@@ -1781,6 +1789,8 @@ function openEnt(id){
   const tels=[e.tel,e.tel2].filter(Boolean);
   showDrawer(etatEnt(e).c==='ok'?'var(--ok)':etatEnt(e).c==='bad'?'var(--bad)':'#b86e0c',e.nom||'Sans nom',`N° ${esc(pad3(e.num))} · ${esc(c.nom||'')}`,`
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">${tagEnt(e)}${e.rdv?`<b>RDV ${esc(rdvTxt(e))}</b>`:''}</div>
+    ${e.rdv&&!a?`<div class="ent-conf"><span class="muted">${confOk(e)?'Confirmation envoyée par mail le '+esc(new Date(e.rdvConfirme.le).toLocaleDateString('fr-FR'))+' à '+esc(e.rdvConfirme.mail):e.mail?'Confirmation pas encore envoyée par mail.':'Pas de mail pour cet occupant : confirme par SMS.'}</span>
+     <div class="row" style="gap:8px;flex-wrap:wrap">${e.mail?`<button class="btn" type="button" data-rdv-mail="${esc(e.id)}">${confOk(e)?'Renvoyer la confirmation par mail':'Envoyer la confirmation par mail'}</button>`:''}${SUR_TEL&&smsRdv(e)?`<a class="btn" href="${esc(smsRdv(e))}">Confirmer par SMS</a>`:''}</div></div>`:''}
     <div class="row" style="gap:8px;flex-wrap:wrap">${!a||own?`<button class="btn primary" type="button" data-att-new="${esc(e.id)}">${a?'Refaire l\'attestation':'Faire l\'attestation'}</button>`:''}<button class="btn" type="button" data-ent-rdv="${esc(e.id)}">${e.rdv?'Changer le RDV':'Fixer le RDV'}</button>${!a?`<button class="btn" type="button" data-ent-abs="${esc(e.id)}">Absent</button>`:''}</div>
     <dl class="kv"><dt>Adresse</dt><dd>${esc(lieu(e))||'Non précisée'}${e.adresse?`<br><a href="${esc(mapsUrl(e))}" target="_blank" rel="noopener">Ouvrir dans Google Maps</a>`:''}</dd>
      <dt>Téléphone</dt><dd>${tels.length?tels.map(t=>`<a href="${esc(telHref(t))}">${esc(t)}</a>`).join('<br>'):'Non précisé'}</dd>
@@ -1841,8 +1851,13 @@ function rdvForm(e){
   modal('Rendez-vous d\'entretien',`<p style="margin:0"><b>${esc(e.nom)}</b><br><span class="muted">${esc(lieu(e))}</span></p>
    ${e.tel?`<p style="margin:0"><a class="btn" href="${esc(telHref(e.tel))}">Appeler ${esc(e.tel)}</a></p>`:''}
    <div class="two"><label class="fld" for="rv-d">Date<input type="date" id="rv-d" name="rdv" value="${esc(e.rdv||'')}"></label><label class="fld" for="rv-h">Heure<input type="time" id="rv-h" name="rdvH" value="${esc(e.rdvH||'')}"></label></div>
+   ${e.mail?`<label style="display:flex;gap:8px;align-items:flex-start;font-size:14px"><input type="checkbox" name="conf" checked style="margin-top:3px"> Envoyer la confirmation par mail à l'occupant (${esc(e.mail)})</label>`:'<p class="muted" style="margin:0">Pas de mail pour cet occupant : après l\'enregistrement, utilise « Confirmer par SMS » sur le téléphone.</p>'}
    ${S.owner?`<p class="muted" style="margin:0">${esc(nomInt(e.intervenantId)||'L\'intervenant')} est prévenu sur son téléphone.</p>`:''}`,
-  async f=>{const d=v(f,'rdv');if(d&&!isIso(d))return 'Date invalide.';const ok=await majEnt(e,{rdv:d,rdvH:d?v(f,'rdvH'):'',absent:d?false:e.absent});if(ok){toast(d?'Rendez-vous noté.':'Rendez-vous retiré.');openEnt(e.id);}return ok?true:undefined;},
+  async f=>{const d=v(f,'rdv');if(d&&!isIso(d))return 'Date invalide.';const conf=!!(f.elements.conf&&f.elements.conf.checked);
+    const ok=await majEnt(e,{rdv:d,rdvH:d?v(f,'rdvH'):'',absent:d?false:e.absent});if(!ok)return undefined;
+    let msgT=d?'Rendez-vous noté.':'Rendez-vous retiré.';
+    if(d&&conf&&window.__atlasDoc){try{const r=await window.__atlasDoc.confirmerRdv(e.id);if(r.envoye)msgT+=' Confirmation envoyée à '+r.mail+'.';}catch(x){msgT+=' Mail de confirmation non envoyé ('+(/hors ligne/.test(String(x&&x.message))?'pas de réseau':String(x&&x.message||'erreur'))+').';}}
+    toast(msgT);openEnt(e.id);return true;},
   {extra:e.rdv?'<button type="button" class="btn" id="rvX">Retirer le RDV</button>':'',onReady:f=>{const b=f.querySelector('#rvX');if(b)b.onclick=async()=>{if(await majEnt(e,{rdv:'',rdvH:''})){closeModal();openEnt(e.id);}};}});
 }
 function absentForm(e){
@@ -2225,7 +2240,7 @@ function apercuFin(){if(!S.apercu)return;S.apercu='';S.owner=true;setNotice('ape
 
 /* ---------- Événements ---------- */
 document.addEventListener('click',ev=>{
-  const t=ev.target.closest('[data-ent],[data-ent-f],[data-att-new],[data-ent-rdv],[data-ent-abs],[data-ent-edit],[data-ent-new],[data-ct-new],[data-ct-edit],[data-ent-import],[data-att-open],[data-att-send],[data-att-del],[data-apercu],[data-apercu-fin],[data-ent-export],[data-cachet]');
+  const t=ev.target.closest('[data-rdv-mail],[data-ent],[data-ent-f],[data-att-new],[data-ent-rdv],[data-ent-abs],[data-ent-edit],[data-ent-new],[data-ct-new],[data-ct-edit],[data-ent-import],[data-att-open],[data-att-send],[data-att-del],[data-apercu],[data-apercu-fin],[data-ent-export],[data-cachet]');
   if(!t||t.closest('#attx'))return;
   if(t.hasAttribute('data-apercu-fin')){apercuFin();return;}
   if(t.dataset.entF){S.entF.f=t.dataset.entF;render();return;}
@@ -2238,6 +2253,8 @@ document.addEventListener('click',ev=>{
   if(t.dataset.attOpen){const a=S.at.find(x=>x.id===t.dataset.attOpen);if(a&&a.fichier&&window.__atlasDoc)window.__atlasDoc.ouvrir(a.fichier,a.nom,'application/pdf');
     else{const it=envois().find(x=>x.id===t.dataset.attOpen);if(it&&it.pdf){const u=URL.createObjectURL(blobDe(it.pdf));const l=document.createElement('a');l.href=u;l.download=it.rec.nom;document.body.appendChild(l);l.click();l.remove();}}return;}
   if(t.dataset.attSend){closeDrawer();envoiForm(t.dataset.attSend);return;}
+  if(t.dataset.rdvMail){const id=t.dataset.rdvMail;t.disabled=true;toast('Envoi de la confirmation…',true);
+    window.__atlasDoc.confirmerRdv(id).then(r=>{toast(r.envoye?'Confirmation envoyée à '+r.mail+'.':'Pas de mail pour cet occupant.');openEnt(id);}).catch(x=>{t.disabled=false;toast('Envoi impossible : '+(/hors ligne/.test(String(x&&x.message))?'pas de réseau.':String(x&&x.message||'erreur')));});return;}
   if(!S.owner||!S.db)return;
   if(t.dataset.apercu){apercuDebut(t.dataset.apercu);return;}
   if(t.hasAttribute('data-ct-new')){contratForm(null);return;}
@@ -2259,7 +2276,7 @@ document.addEventListener('input',ev=>{if(ev.target&&ev.target.id==='enq'){S.ent
 .ent-f{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:14px 0 10px}.ent-fb{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:7px 12px;font:600 13.5px var(--f-body);cursor:pointer}
 .ent-fb span{color:var(--muted);font-weight:700;margin-left:2px}.ent-fb[aria-pressed=true]{background:#12241a;color:#fff;border-color:#12241a}.ent-fb[aria-pressed=true] span{color:#f6b52c}
 #enq{flex:1 1 220px;max-width:360px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:15px;margin-left:auto}
-.ent-t td{vertical-align:middle}.ent-card h3{margin:0;font:700 16px var(--f-display)}
+.ent-t td{vertical-align:middle}.ent-conf{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}.ent-card h3{margin:0;font:700 16px var(--f-display)}
 .imp-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 10px}
 .chk{display:grid;gap:8px;font-size:15px}.chk label{display:flex;gap:8px;align-items:flex-start;line-height:1.3}.chk input{margin-top:3px;width:18px;height:18px;flex:none}
 html.attx-on,html.attx-on body{overflow:hidden}
