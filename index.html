@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="f8e49164bf51">
+<meta name="atlas-version" content="699b4459cb8c">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -1086,7 +1086,7 @@ function drawST(){
   const vis=S.reg&&S.reg.stVisibles===true;
   const cards=L.map(t=>{const md=S.docs.filter(d=>d.stId===t.id);const nv=md.filter(d=>!d.vuLe).length;const nx=S.I.filter(i=>assignedTo(i,t)&&i.fin>=S.today).sort((a,b)=>a.debut.localeCompare(b.debut))[0];
     return `<div class="stc"><button type="button" class="stc-b" data-st-open="${esc(t.id)}"><b>${esc(t.nom)}</b><span class="muted">${esc([t.poste,t.contact,t.tel].filter(Boolean).join(' · '))}</span>
-      <span class="muted">${md.length?md.length+' document'+(md.length>1?'s':''):'Aucun document'}${nv?` · <b class="st warn">${nv} pas encore ouvert${nv>1?'s':''}</b>`:''}${nx?' · prochaine intervention '+esc(fmtShort(nx.debut)):''}</span></button>
+      <span class="muted">${md.length?md.length+' document'+(md.length>1?'s':''):'Aucun document'}${nv?` · <b class="st warn">${nv} pas encore ouvert${nv>1?'s':''}</b>`:''}${nx?' · prochaine intervention '+esc(fmtShort(nx.debut)):''}</span>${(()=>{const L=S.en.filter(e=>e.intervenantId===t.id&&isIso(e.rdv)&&e.rdv>=S.today&&!derniereAtt(e)).sort((a,b)=>(a.rdv+(a.rdvH||'')).localeCompare(b.rdv+(b.rdvH||'')));return L.length?`<span class="muted">Entretiens : <b style="color:${ENT_COL}">${esc(fmtIso(L[0].rdv))}${L[0].rdvH?' '+esc(L[0].rdvH):''} · ${esc(L[0].nom)}</b>${L.length>1?' et '+(L.length-1)+' autre'+(L.length>2?'s':'')+' RDV à venir':''}</span>`:'';})()}</button>
       <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-stdoc-add="${esc(t.id)}">Déposer un contrat ou un OS</button><button class="btn" type="button" data-apercu="${esc(t.id)}">Voir son appli</button></div></div>`;}).join('');
   const top=`<div class="stsw"><span>Mes salariés voient les sous-traitants prévus sur leurs chantiers : <b>${vis?'oui':'non'}</b></span><button class="btn" type="button" data-stvis>${vis?'Cacher aux salariés':'Montrer aux salariés'}</button></div>
     <div class="sec">Mes sous-traitants (${L.length})</div><div class="stl">${cards}</div><div class="sec">Planning de la semaine</div>`;
