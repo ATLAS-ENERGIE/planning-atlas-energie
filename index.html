@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="a67734d735ef">
+<meta name="atlas-version" content="366badb274b3">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -844,6 +844,9 @@ window.__atlasDoc={
   remove:id=>{rpc('deletePhoto',id,token).catch(()=>{});},
   uploadPdf:async(blob,nom)=>{const b64=await toB64(blob);try{const r=await rpc('uploadDoc',b64,nom,token);return Object.assign({nom},r);}catch(e){throw new Error(clean(e));}},
   photo:id=>loadPhoto(id),
+  langue:()=>LANG,
+  versFr:async(texte,langue)=>{try{return (await rpc('versFrancais',texte,langue,token)).fr;}catch(e){throw new Error(clean(e));}},
+  uploadAudio:async(blob,nom)=>{if(blob.size>10*1024*1024)throw new Error('too_large');const b64=await toB64(blob);try{const r=await rpc('uploadDoc',b64,nom,token);return Object.assign({nom},r);}catch(e){throw new Error(clean(e));}},
   confirmerRdv:async id=>{try{const r=await rpc('confirmerRdv',id,token);try{await sync(true);}catch(x){}return r;}catch(e){throw new Error(clean(e));}},
   envoyer:async(id,roles)=>{try{const r=await rpc('envoyerAttestation',id,roles,token);sync(true);return r;}catch(e){throw new Error(clean(e));}},
   vu:id=>{rpc('marquerVu',id,token).then(()=>sync(true)).catch(()=>{});}
@@ -945,7 +948,7 @@ function recompute(){
   Object.keys(S.rp).forEach(uid=>(S.rp[uid]||[]).forEach(r=>{
     if(!isIso(r.date)||!okId(r.interventionId))return;
     R.push({key:uid+'/'+r.id,uid,id:r.id,interventionId:r.interventionId,chantierId:str(r.chantierId),techId:str(r.techId),date:r.date,
-      heures:Math.max(0,Math.min(24,Number(r.heures)||0)),statut:ST_RAP.indexOf(r.statut)>=0?r.statut:'',observation:str(r.observation),
+      heures:Math.max(0,Math.min(24,Number(r.heures)||0)),statut:ST_RAP.indexOf(r.statut)>=0?r.statut:'',observation:str(r.observation),observationFr:str(r.observationFr),langue:str(r.langue),vocal:r.vocal&&typeof r.vocal.fichier==='string'?r.vocal:null,
       photos:Array.isArray(r.photos)?r.photos.filter(p=>typeof p==='string'&&/^[A-Za-z0-9_-]{8,64}$/.test(p)).slice(0,12):[],le:str(r.le)});
   }));
   R.sort((a,b)=>a.date.localeCompare(b.date)||a.le.localeCompare(b.le));
@@ -959,7 +962,7 @@ function recompute(){
       rapports:rs,heures:rs.reduce((s,r)=>s+r.heures,0)});
   });
   if(!S.owner){const me=myTech();if(me&&!isST(me)&&!(S.reg&&S.reg.stVisibles===true))S.I=S.I.filter(i=>!stOnly(i));}
-  if(S.apercu)S.I=S.I.filter(i=>named(i).indexOf(S.apercu)>=0);
+  if(S.apercu&&isSTid(S.apercu))S.I=S.I.filter(i=>named(i).indexOf(S.apercu)>=0);
 }
 const wkKey=d=>iso(monday(parse(d)));
 const isValid=(techId,date)=>!!S.val[techId+'_'+wkKey(date)];
@@ -973,7 +976,7 @@ function rapHtml(r,opt){opt=opt||{};const t=teById(r.techId);const st=r.statut;
   const can=S.owner||(r.uid===S.uid&&!isValid(r.techId,r.date));
   return `<div class="rp" style="--c:${t?eqColor(t.equipeId):GREY}"><div class="rp-h"><b>${fmtIso(r.date)}</b><span>${esc(t?t.nom:'Technicien supprimé')}</span><span class="hrs">${r.heures?fmtH(r.heures):''}</span>${tg}${isValid(r.techId,r.date)?'<span class="muted">validé</span>':''}<span class="sp"></span>${can?`<button type="button" class="linkish" data-edit-rap="${esc(r.key)}">Modifier</button>`:''}</div>
     ${opt.ch||opt.travaux?`<div class="muted">${opt.ch?esc(rapChName(r)):''}${opt.ch&&opt.travaux?' · ':''}${opt.travaux?esc(opt.travaux):''}</div>`:''}
-    ${r.observation?`<p class="obs">${esc(r.observation)}</p>`:''}${photosHtml(r.photos)}</div>`;}
+    ${typeof texteHtml==='function'?texteHtml(r.observation,r.observationFr,r.langue):(r.observation?`<p class="obs">${esc(r.observation)}</p>`:'')}${typeof vocalHtml==='function'?vocalHtml(r.vocal):''}${photosHtml(r.photos)}</div>`;}
 
 /* ---------- Messages ---------- */
 let tT=0;
@@ -1220,7 +1223,7 @@ function drawChantierPage(c){
    <dl class="kv">${c.adresse?`<dt>Adresse</dt><dd>${esc(c.adresse)} · <a href="${esc(maps)}" target="_blank" rel="noopener">Itinéraire</a></dd>`:''}${c.contact?`<dt>Contact</dt><dd>${esc(c.contact)}</dd>`:''}${c.debut||c.fin?`<dt>Période</dt><dd>${c.debut?fmtIso(c.debut):'?'} au ${c.fin?fmtIso(c.fin):'?'}</dd>`:''}${c.remarques?`<dt>Remarques</dt><dd>${esc(c.remarques)}</dd>`:''}</dl>
    <div class="stats"><div><b>${done}/${its.length}</b><span>interventions faites</span></div><div><b>${fmtH(tot)}</b><span>heures passées</span></div><div><b>${nbPh}</b><span>photos</span></div><div><b>${docs.length}</b><span>documents</span></div></div>
    <section class="pt"><div class="calnav"><button class="btn icon" type="button" data-calm="-1" aria-label="Mois précédent">‹</button><b>${MOISL2[mo]} ${y}</b><button class="btn icon" type="button" data-calm="1" aria-label="Mois suivant">›</button><button class="btn" type="button" data-calm="0">Ce mois-ci</button></div>${cal}</section>
-   <section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Documents</h3>${canDoc?`<button class="btn" type="button" data-doc-add="${esc(cid)}">+ Ajouter un document</button>`:''}</div>
+   <section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Documents</h3>${canDoc?`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-quitus="${esc(cid)}">Quitus de levée des réserves</button><button class="btn" type="button" data-doc-add="${esc(cid)}">+ Ajouter un document</button></div>`:''}</div>
     ${docs.length?`<div class="docs">${docs.map(docHtml).join('')}</div>`:'<div class="muted">Aucun document pour l\'instant (attestation d\'entretien, quitus de levée de réserves, PV…).</div>'}</section>
    <section class="pt"><h3>Fil du chantier</h3>${rs.length?`<div class="rps">${rs.slice().reverse().map(r=>rapHtml(r,{travaux:travauxOf(r)})).join('')}</div>`:'<div class="muted">Pas encore de rapport sur ce chantier.</div>'}</section>
    ${lines?`<section class="pt"><h3>Heures par technicien</h3><table class="tbl"><tbody>${lines}</tbody></table></section>`:''}
@@ -1272,7 +1275,7 @@ function drawBureau(){
   const eqRows=S.eq.map(e=>{const chef=teById(e.chef);return `<tr class="click" data-edit-eq="${esc(e.id)}"><td><span class="dot" style="--c:${col(e.couleur)}"></span><b>${esc(e.nom)}</b></td><td>${esc(e.code)}</td><td>${esc(chef?chef.nom:'')}</td><td class="num">${S.te.filter(t=>t.equipeId===e.id).length||''}</td></tr>`;}).join('')||'<tr><td colspan="4" class="muted">Aucune équipe.</td></tr>';
   const allLinked=[];S.te.forEach(t=>allLinked.push.apply(allLinked,linkedUsers(t.id)));resolveNames(allLinked);
   const teRows=techs().map(t=>{const us=linkedUsers(t.id);const nm=us.map(u=>S.names[u]||'compte lié').join(', ');
-    return `<tr class="click" data-edit-tech="${esc(t.id)}"><td><span class="dot" style="--c:${eqColor(t.equipeId)}"></span><b>${esc(t.nom)}</b><div class="muted">${esc([t.prenom,t.nomFamille].filter(Boolean).join(' '))}</div></td><td>${esc(eqName(t.equipeId))}</td><td>${esc(t.poste)}</td><td class="num">${esc(t.tel)}</td><td>${esc(t.habil)}</td><td>${t.mail?`<span>${esc(t.mail)}</span>`:''}<div class="muted">${telCell(t)}</div></td></tr>`;}).join('')||'<tr><td colspan="6" class="muted">Aucun technicien.</td></tr>';
+    return `<tr class="click" data-edit-tech="${esc(t.id)}"><td><span class="dot" style="--c:${eqColor(t.equipeId)}"></span><b>${esc(t.nom)}</b><div class="muted">${esc([t.prenom,t.nomFamille].filter(Boolean).join(' '))}</div><button type="button" class="linkish" data-apercu="${esc(t.id)}">Voir son appli</button></td><td>${esc(eqName(t.equipeId))}</td><td>${esc(t.poste)}</td><td class="num">${esc(t.tel)}</td><td>${esc(t.habil)}</td><td>${t.mail?`<span>${esc(t.mail)}</span>`:''}<div class="muted">${telCell(t)}</div></td></tr>`;}).join('')||'<tr><td colspan="6" class="muted">Aucun technicien.</td></tr>';
   const chRows=S.ch.slice().sort((a,b)=>(ST_ORD[a.statut]??1)-(ST_ORD[b.statut]??1)||(a.debut||'').localeCompare(b.debut||'')).map(c=>{const all=S.I.filter(i=>i.chantierId===c.id);const done=all.filter(i=>i.statut==='Fait').length;
     return `<tr class="click" data-chantier="${esc(c.id)}"><td><b>${esc(c.nom)}</b><div class="muted">${esc(c.client)}</div></td><td>${esc(c.adresse)}</td><td class="num">${fmtShort(c.debut)}${c.fin?' au '+fmtShort(c.fin):''}</td><td><b class="st ${c.statut==='En cours'?'ok':c.statut==='En pause'?'warn':'neutral'}">${esc(c.statut||'À venir')}</b></td><td class="num">${done}/${all.length}</td></tr>`;}).join('')||'<tr><td colspan="5" class="muted">Aucun chantier.</td></tr>';
   return `<div class="g-grid">
@@ -1338,7 +1341,7 @@ function openChantier(cid){
   const travauxOf=r=>(S.I.find(i=>i.id===r.interventionId)||{}).travaux||'';
   const docs=S.docs.filter(d=>d.chantierId===cid&&!d.stId&&(!meST()||d.visibleST===true)).sort((a,b)=>String(b.le).localeCompare(String(a.le)));
   const canDoc=!!(S.db&&window.__atlasDoc&&(S.owner||myTech()));const stv=meST();
-  const docSec=`<section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Documents</h3>${canDoc?`<button class="btn" type="button" data-doc-add="${esc(cid)}">+ Ajouter un document</button>`:''}</div>
+  const docSec=`<section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Documents</h3>${canDoc?`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-quitus="${esc(cid)}">Quitus de levée des réserves</button><button class="btn" type="button" data-doc-add="${esc(cid)}">+ Ajouter un document</button></div>`:''}</div>
     ${docs.length?`<div class="docs">${docs.map(docHtml).join('')}</div>`:'<div class="muted">Aucun document pour l\'instant (attestation d\'entretien, quitus de levée de réserves, PV…).</div>'}</section>`;
   showDrawer(GREY,c.nom,`${esc(c.client||'')}${c.statut?' · '+esc(c.statut):''}`,`
     ${stv?'':`<div class="stats"><div><b>${fmtH(tot)}</b><span>heures passées</span></div><div><b>${done}/${its.length}</b><span>interventions faites</span></div><div><b>${nbPh}</b><span>photos</span></div></div>`}
@@ -1398,7 +1401,7 @@ function rapportForm(i,r){
   const tId=r?r.techId:(S.owner?((named(i)[0])||(techs().find(t=>assignedTo(i,t))||{}).id||''):me.id);
   const d0=r?r.date:(inDay(i,S.today)?S.today:(i.fin<S.today?i.fin:i.debut));
   let st=r?(r.statut||'Fait'):'Fait';
-  const kept=r?r.photos.slice():[];const removed=[];let files=[];
+  const kept=r?r.photos.slice():[];const removed=[];let files=[];let voix={audio:null,langue:()=>'fr',stop:async()=>{}};
   const locked=r&&!S.owner&&isValid(r.techId,r.date);
   if(locked){toast('Cette semaine a été validée par le bureau. Demande-lui de faire la correction.');return;}
   const stR=isST(me)||(S.owner&&stOnly(i));
@@ -1409,10 +1412,11 @@ function rapportForm(i,r){
    <div class="two"><label class="fld" for="r-d">Jour<input type="date" id="r-d" name="date" value="${esc(d0)}"></label>
    ${stR?'':`<label class="fld" for="r-h">Heures travaillées<input type="number" id="r-h" name="heures" min="0" max="24" step="0.25" inputmode="decimal" value="${r?esc(r.heures):''}" placeholder="Ex. 7,5"></label>`}</div>
    <div class="fld">Où en est l'intervention ?<div class="choice" role="group" aria-label="Statut">${ST_RAP.map(s=>`<button type="button" data-st="${esc(s)}" aria-pressed="${s===st}">${esc(ST_RAP_LBL[s])}</button>`).join('')}</div></div>
-   <label class="fld" for="r-o">Observations (travaux faits, réserves, matériel manquant…)<textarea id="r-o" name="observation" maxlength="2000">${esc(r?r.observation:'')}</textarea></label>
+   <label class="fld" for="r-o">Observations (travaux faits, réserves, matériel manquant…)<textarea id="r-o" name="observation" maxlength="2000">${esc(r?r.observation:'')}</textarea></label>${voixHtml()}
    <div class="fld">Photos (la date et l'heure sont inscrites dessus)<div id="r-ph"></div>
     ${S.assets?`<label class="btn" for="r-f" style="justify-self:start">+ Ajouter des photos</label><input type="file" id="r-f" accept="image/*" multiple hidden>`:'<span class="muted">L\'ajout de photos n\'est pas disponible avec ton accès.</span>'}</div>`,
   async f=>{
+    await voix.stop();
     const techId=S.owner?v(f,'techId'):me.id;const date=v(f,'date');const hs=String((f.elements.heures&&f.elements.heures.value)||'').replace(',','.');const heures=hs===''?0:Number(hs);
     if(!techId)return 'Choisis le technicien.';if(!isIso(date))return 'Indique le jour.';
     if(!(heures>=0&&heures<=24))return 'Indique un nombre d\'heures entre 0 et 24.';
@@ -1426,16 +1430,18 @@ function rapportForm(i,r){
         catch(e){hideToast();const c=e&&e.code;return c==='too_large'?'Une photo est trop lourde.':c==='quota_or_state'?'L\'espace photos est plein. Préviens le bureau.':'Envoi de photo impossible pour le moment. Réessaie.';}}
       hideToast();
     }
+    const obsTxt=v(f,'observation').slice(0,2000);let vx;try{vx=await voixEnvoi(voix,obsTxt,r?{texte:r.observation,texteFr:r.observationFr,vocal:r.vocal}:null);}catch(x){hideToast();return 'Envoi du message vocal impossible : '+(/hors ligne/.test(String(x&&x.message))?'pas de réseau.':String(x&&x.message||'erreur'));}
     const author=r?r.uid:S.uid;if(!okId(author))return 'Connecte-toi avec ton adresse mail.';
     const docId=r?r.id:`${i.id}_${date}_${techId}`;
     const existing=!r&&findRap(author+'/'+docId);
-    const data={interventionId:i.id,chantierId:i.chantierId,techId,date,heures:Math.round(heures*100)/100,statut:st,observation:v(f,'observation').slice(0,2000),
+    const data={interventionId:i.id,chantierId:i.chantierId,techId,date,heures:Math.round(heures*100)/100,statut:st,observation:obsTxt,observationFr:vx.texteFr,langue:vx.langue,vocal:vx.vocal||null,
       photos:(existing?existing.photos:[]).concat(ids).slice(0,12),le:new Date().toISOString(),par:S.uid||''};
     const ok=await write(S.db.doc(`rapports/${author}/r/${docId}`),data,'rap');
     if(ok){toast('Rapport enregistré.');removed.forEach(id=>{if(S.assets)S.assets.delete(id).catch(()=>{});});}
     return ok?true:undefined;
   },{extra:r?'<button type="button" class="btn danger" id="delR">Supprimer</button>':'',onReady:f=>{
     f.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{st=b.dataset.st;f.querySelectorAll('[data-st]').forEach(x=>x.setAttribute('aria-pressed',x===b));});
+    voix=voixInit(f,f.querySelector('#r-o'));
     const ph=f.querySelector('#r-ph');
     const paint=()=>{const prev=files.map((fl,k)=>`<span class="th"><img src="${URL.createObjectURL(fl)}" alt="Nouvelle photo"><span class="rm" data-rmf="${k}" role="button" aria-label="Retirer">×</span></span>`).join('');
       ph.innerHTML=(kept.length||files.length)?`<div class="ph">${kept.map(id=>`<span class="th"><img src="${blob(id)}" alt="Photo"><span class="rm" data-rmk="${esc(id)}" role="button" aria-label="Retirer">×</span></span>`).join('')}${prev}</div>`:'';};
@@ -1835,28 +1841,82 @@ function openEnt(id){
     <section class="pt"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3>Rapports et photos</h3><div class="row" style="gap:8px"><button class="btn" type="button" data-re-new="${esc(e.id)}">+ Rapport / photos</button>${S.owner&&reDe(e.id).length?`<button class="btn" type="button" data-re-pdf="${esc(e.id)}">Créer le PDF</button>`:''}</div></div>
      ${reDe(e.id).length?`<div class="rps">${reDe(e.id).map(reHtml).join('')}</div>`:'<div class="muted">Aucun rapport. Le technicien peut signaler un problème ou ajouter des photos à tout moment.</div>'}</section>`);
 }
+/* ---------- Dictée vocale (dans la langue du gars) et message vocal ---------- */
+const VOIX=[['fr-FR','Français'],['sq-AL','Shqip (albanais)'],['ar-MA','العربية (Maroc)'],['ar-DZ','العربية (Algérie)'],['ar-TN','العربية (Tunisie)'],['tr-TR','Türkçe'],['pt-PT','Português'],['ro-RO','Română'],['pl-PL','Polski'],['es-ES','Español'],['it-IT','Italiano'],['en-GB','English'],['de-DE','Deutsch'],['hr-HR','Hrvatski'],['uk-UA','Українська'],['ru-RU','Русский']];
+const LANG_FR={fr:'français',sq:'albanais',ar:'arabe',tr:'turc',pt:'portugais',ro:'roumain',pl:'polonais',es:'espagnol',it:'italien',en:'anglais',de:'allemand',hr:'croate',uk:'ukrainien',ru:'russe'};
+const RECO=window.SpeechRecognition||window.webkitSpeechRecognition;
+function voixHtml(){const app=(window.__atlasDoc&&window.__atlasDoc.langue&&window.__atlasDoc.langue())||'fr';const def=ls.get('atlas-voix')||((VOIX.find(v=>v[0].slice(0,2)===app)||VOIX[0])[0]);
+  return `<div class="voix"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">${RECO?'<button type="button" class="btn primary" data-voix="dicter">🎤 Dicter</button>':''}<button type="button" class="btn" data-voix="vocal">● Message vocal</button>
+    <select data-voix="lang" aria-label="Langue parlée" translate="no">${VOIX.map(v=>`<option value="${v[0]}" ${v[0]===def?'selected':''}>${esc(v[1])}</option>`).join('')}</select></div><div class="voix-etat muted"></div><div class="voix-audio"></div></div>`;}
+function voixInit(f,ta){
+  const box=f.querySelector('.voix');const st={audio:null,duree:0,langDictee:'',langue:()=>'fr',stop:()=>{}};if(!box)return st;
+  const sel=box.querySelector('[data-voix=lang]'),etat=box.querySelector('.voix-etat'),zone=box.querySelector('.voix-audio'),bD=box.querySelector('[data-voix=dicter]'),bV=box.querySelector('[data-voix=vocal]');
+  let rec=null,mr=null,chunks=[],t0=0,timer=null,flux=null;
+  etat.textContent=RECO?'Parle dans ta langue : le texte s\'écrit tout seul et le bureau le reçoit traduit en français. Tu peux aussi laisser un message vocal.':'Laisse un message vocal : le bureau pourra l\'écouter.';
+  sel.onchange=()=>ls.set('atlas-voix',sel.value);
+  const finDictee=()=>{const r=rec;rec=null;if(r){try{r.stop();}catch(e){}}if(bD)bD.textContent='🎤 Dicter';};
+  if(bD)bD.onclick=()=>{if(rec){finDictee();etat.textContent='Dictée arrêtée. Tu peux corriger le texte avant d\'envoyer.';return;}if(mr)return;
+    const r=new RECO();rec=r;r.lang=sel.value;r.continuous=true;r.interimResults=true;let base=ta.value?ta.value.replace(/\s*$/,' '):'',fin='';
+    r.onresult=ev=>{let inter='';for(let i=ev.resultIndex;i<ev.results.length;i++){const t=ev.results[i][0].transcript;if(ev.results[i].isFinal)fin+=t.trim()+' ';else inter+=t;}ta.value=(base+fin+inter).replace(/^\s+/,'');ta.dispatchEvent(new Event('input',{bubbles:true}));};
+    r.onerror=ev=>{const m={'not-allowed':'Autorise le micro pour l\'appli dans les réglages du téléphone.','service-not-allowed':'La dictée n\'est pas autorisée ici : laisse plutôt un message vocal.','language-not-supported':'La dictée n\'existe pas dans cette langue sur ce téléphone : laisse plutôt un message vocal.','network':'La dictée a besoin d\'internet : laisse plutôt un message vocal.','audio-capture':'Micro introuvable ou déjà utilisé.','no-speech':'Je n\'ai rien entendu. Réessaie en parlant près du téléphone.'}[ev.error];if(m){etat.textContent=m;finDictee();}};
+    r.onend=()=>{if(rec===r){base=ta.value?ta.value.replace(/\s*$/,' '):'';fin='';try{r.start();}catch(e){finDictee();}}};
+    try{r.start();st.langDictee=sel.value;bD.textContent='⏹ Arrêter la dictée';etat.textContent='J\'écoute… parle normalement, le texte s\'écrit au fur et à mesure.';}catch(e){rec=null;etat.textContent='Dictée impossible sur ce téléphone : laisse plutôt un message vocal.';}};
+  bV.onclick=async()=>{if(mr){mr.stop();return;}finDictee();
+    if(!navigator.mediaDevices||!window.MediaRecorder){etat.textContent='L\'enregistrement vocal n\'est pas possible sur ce navigateur.';return;}
+    try{flux=await navigator.mediaDevices.getUserMedia({audio:true});}catch(e){etat.textContent='Autorise le micro pour l\'appli dans les réglages du téléphone.';return;}
+    const type=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus','audio/webm'].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||'';
+    try{mr=new MediaRecorder(flux,type?{mimeType:type,audioBitsPerSecond:32000}:undefined);}catch(e){flux.getTracks().forEach(t=>t.stop());etat.textContent='Enregistrement impossible sur ce téléphone.';return;}
+    chunks=[];t0=Date.now();const m=mr;
+    m.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+    m.onstop=()=>{clearInterval(timer);flux.getTracks().forEach(t=>t.stop());mr=null;const b=new Blob(chunks,{type:(m.mimeType||type||'audio/webm').split(';')[0]});if(!document.body.contains(box))return;
+      st.audio=b;st.duree=Math.max(1,Math.round((Date.now()-t0)/1000));bV.textContent='● Refaire le message vocal';
+      zone.innerHTML=`<audio controls src="${URL.createObjectURL(b)}"></audio> <button type="button" class="linkish" data-voix="suppr">Supprimer</button>`;
+      zone.querySelector('[data-voix=suppr]').onclick=()=>{st.audio=null;zone.innerHTML='';bV.textContent='● Message vocal';etat.textContent='Message vocal supprimé.';};
+      etat.textContent='Message vocal prêt ('+st.duree+' s). Il part avec le rapport.';};
+    m.start(1000);bV.textContent='⏹ Arrêter l\'enregistrement';
+    timer=setInterval(()=>{const s2=Math.round((Date.now()-t0)/1000);if(!document.body.contains(box)||s2>=180){if(mr)mr.stop();return;}etat.textContent='Enregistrement… '+s2+' s (3 minutes au plus)';},500);};
+  st.langue=()=>(st.langDictee||sel.value||'fr').slice(0,2);
+  st.stop=()=>new Promise(ok=>{finDictee();if(mr){const m=mr;const o=m.onstop;m.onstop=()=>{o();ok();};m.stop();}else ok();});
+  return st;
+}
+async function voixEnvoi(voix,texte,ancien){
+  const langue=voix.langue();let texteFr='';
+  if(texte&&langue!=='fr'){if(ancien&&ancien.texte===texte&&ancien.texteFr)texteFr=ancien.texteFr;else{try{texteFr=await window.__atlasDoc.versFr(texte,langue);}catch(x){}}}
+  let vocal=ancien&&ancien.vocal||null;
+  if(voix.audio){toast('Envoi du message vocal…',true);const ext=voix.audio.type.indexOf('mp4')>=0?'m4a':voix.audio.type.indexOf('ogg')>=0?'ogg':'webm';
+    const u=await window.__atlasDoc.uploadAudio(voix.audio,'message-vocal-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')+'.'+ext);vocal={fichier:u.id,mime:u.mime,duree:voix.duree};hideToast();}
+  return {langue,texteFr,vocal};
+}
+const deLangue=l=>{const n=LANG_FR[l]||l;return /^[aeiouy]/.test(n)?'de l\''+n:'du '+n;};
+function texteHtml(texte,texteFr,langue){
+  if(!texte)return '';
+  if(S.owner&&texteFr&&langue&&langue!=='fr')return `<p class="obs" translate="no">${esc(texteFr)}</p><details class="orig"><summary>Traduit ${esc(deLangue(langue))} : voir le texte d'origine</summary><p translate="no">${esc(texte)}</p></details>`;
+  return `<p class="obs" translate="no">${esc(texte)}</p>`;}
+const vocalHtml=v=>v&&v.fichier?`<div class="vocal"><button type="button" class="btn" data-vocal="${esc(v.fichier)}">▶ Écouter le message vocal${v.duree?' ('+v.duree+' s)':''}</button></div>`:'';
 function reHtml(r){const d=new Date(r.le);const can=S.owner||r.par===S.uid;
   return `<div class="rp" style="--c:${r.statut==='Probleme'?'var(--bad)':r.statut==='Signaler'?'var(--warn)':'var(--ok)'}"><div class="rp-h"><b>${isNaN(d)?'':esc(d.toLocaleDateString('fr-FR')+' à '+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}))}</b><span>${esc(r.parNom||'')}</span>${tagRe(r.statut)}<span class="sp"></span>${can?`<button type="button" class="linkish" data-re-edit="${esc(r.id)}">Modifier</button>`:''}</div>
-    ${r.texte?`<p class="obs">${esc(r.texte)}</p>`:''}${photosHtml(r.photos)}</div>`;}
+    ${texteHtml(r.texte,r.texteFr,r.langue)}${vocalHtml(r.vocal)}${photosHtml(r.photos)}</div>`;}
 function rapportEntForm(e,r){
-  const me=myTech();if(!S.owner&&!me)return;let st=r?r.statut:'RAS';let files=[];const kept=r?r.photos.slice():[];const removed=[];
+  const me=myTech();if(!S.owner&&!me)return;let st=r?r.statut:'RAS';let files=[];const kept=r?r.photos.slice():[];const removed=[];let voix={audio:null,langue:()=>'fr',stop:async()=>{}};
   modal(r?'Modifier le rapport':'Rapport d\'entretien',`<p style="margin:0"><b>${esc(e.nom||'')}</b><br><span class="muted">${esc(lieu(e))}</span></p>
    <div class="fld">Résultat<div class="choice" role="group" aria-label="Résultat">${ST_RE.map(([k,l])=>`<button type="button" data-st="${k}" aria-pressed="${k===st}">${l}</button>`).join('')}</div></div>
-   <label class="fld" for="re-t">Ce qu'il faut savoir (problème constaté, pièce à changer, accès, remarque du client…)<textarea id="re-t" name="texte" maxlength="2000">${esc(r?r.texte:'')}</textarea></label>
+   <label class="fld" for="re-t">Ce qu'il faut savoir (problème constaté, pièce à changer, accès, remarque du client…)<textarea id="re-t" name="texte" maxlength="2000">${esc(r?r.texte:'')}</textarea></label>${voixHtml()}
    <div class="fld">Photos (la date et l'heure sont inscrites dessus)<div id="re-ph"></div>
     ${S.assets?`<label class="btn" for="re-f" style="justify-self:start">+ Prendre ou ajouter des photos</label><input type="file" id="re-f" accept="image/*" multiple hidden>`:'<span class="muted">L\'ajout de photos n\'est pas disponible ici.</span>'}</div>`,
-  async f=>{const texte=v(f,'texte').slice(0,2000);if(st!=='RAS'&&!texte&&!files.length&&!kept.length)return 'Explique ce qu\'il faut savoir ou ajoute une photo.';
+  async f=>{await voix.stop();const texte=v(f,'texte').slice(0,2000);if(st!=='RAS'&&!texte&&!files.length&&!kept.length&&!voix.audio&&!(r&&r.vocal))return 'Explique ce qu\'il faut savoir, dicte-le ou ajoute une photo.';
+    let vx;try{vx=await voixEnvoi(voix,texte,r);}catch(x){hideToast();return 'Envoi du message vocal impossible : '+(/hors ligne/.test(String(x&&x.message))?'pas de réseau.':String(x&&x.message||'erreur'));}
     const ids=kept.slice();
     for(let k=0;k<files.length;k++){toast(`Envoi des photos ${k+1}/${files.length}…`,true);const b=await compress(files[k],horodatage(files[k],[e.adresse,e.ville].filter(Boolean).join(', ')));if(!b)continue;
       try{const res=await S.assets.upload(b,{type:'image/jpeg'});ids.push(res.id);}catch(x){hideToast();return /hors ligne/.test(String(x&&(x.message||x.code)))?'Pas de réseau : réessaie quand tu as du réseau (ton texte reste dans la fenêtre).':'Envoi de photo impossible pour le moment. Réessaie.';}}
     hideToast();
-    const o={entretienId:e.id,contratId:e.contratId,techId:r?r.techId:(me&&!S.owner?me.id:''),par:r?r.par:(S.uid||''),parNom:r?r.parNom:(S.owner?'Bureau':(me?me.nom:'')),le:r?r.le:new Date().toISOString(),statut:st,texte,photos:ids.slice(0,12)};
+    const o={entretienId:e.id,contratId:e.contratId,techId:r?r.techId:(me&&!S.owner?me.id:''),par:r?r.par:(S.uid||''),parNom:r?r.parNom:(S.owner?'Bureau':(me?me.nom:'')),le:r?r.le:new Date().toISOString(),statut:st,texte,texteFr:vx.texteFr,langue:vx.langue,photos:ids.slice(0,12)};if(vx.vocal)o.vocal=vx.vocal;
     if(r)o.modifLe=new Date().toISOString();
     const ok=await write(r?coll('rapportsEnt').doc(r.id):coll('rapportsEnt').doc(),o,'rap');
     if(ok){toast(S.owner?'Rapport enregistré.':'Rapport envoyé au bureau.');removed.forEach(id=>{if(S.assets)S.assets.delete(id).catch(()=>{});});setTimeout(()=>openEnt(e.id),50);}
     return ok?true:undefined;},
   {submit:r?'Enregistrer':'Envoyer le rapport',extra:r?'<button type="button" class="btn danger" id="delRe">Supprimer</button>':'',onReady:f=>{
     f.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{st=b.dataset.st;f.querySelectorAll('[data-st]').forEach(x=>x.setAttribute('aria-pressed',x===b));});
+    voix=voixInit(f,f.querySelector('#re-t'));
     const ph=f.querySelector('#re-ph');
     const paint=()=>{ph.innerHTML=(kept.length||files.length)?`<div class="ph">${kept.map(id=>`<span class="th"><img src="${blob(id)}" alt="Photo"><span class="rm" data-rmk="${esc(id)}" role="button" aria-label="Retirer">×</span></span>`).join('')}${files.map((fl,k)=>`<span class="th"><img src="${URL.createObjectURL(fl)}" alt="Nouvelle photo"><span class="rm" data-rmf="${k}" role="button" aria-label="Retirer">×</span></span>`).join('')}</div>`:'';};
     paint();
@@ -2256,17 +2316,18 @@ async function pdfRapport(o){
   const n=doc.getNumberOfPages();for(let k=1;k<=n;k++){doc.setPage(k);f('normal',7);doc.setTextColor(120,120,120);doc.text('Document créé le '+new Date().toLocaleDateString('fr-FR')+' avec Planning chantiers Atlas',X,291);doc.text('Page '+k+' / '+n,X+W,291,{align:'right'});doc.setTextColor(0,0,0);}
   return doc.output('blob');
 }
+function texteFrPdf(t,fr,l,vocal){let x=fr&&l&&l!=='fr'?fr+'\n(Traduit '+deLangue(l)+'. Texte d\'origine : '+t+')':(t||'');if(vocal&&vocal.fichier)x+=(x?'\n':'')+'Message vocal'+(vocal.duree?' de '+vocal.duree+' s':'')+' joint dans l\'appli.';return x;}
 function telechargerPdf(blobPdf,nom){const u=URL.createObjectURL(blobPdf);const a=document.createElement('a');a.href=u;a.download=nom.replace(/[\\/:*?"<>|]+/g,'_');document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);}
 async function pdfEntretien(eid){const e=enById(eid);if(!e)return;const c=ctById(e.contratId)||{};const a=derniereAtt(e);toast('Création du PDF…',true);
   try{const b=await pdfRapport({titre:'RAPPORT D\'ENTRETIEN',sousTitre:(c.nom||'')+(c.client?' · '+c.client:''),
     infos:[['Occupant',e.nom],['Adresse',lieu(e)],['Téléphone',[e.tel,e.tel2].filter(Boolean).join(' / ')],['Chaudière',[chaudTxt(e),e.serie?'n° de série '+e.serie:''].filter(Boolean).join(' · ')],['Intervenant',nomInt(e.intervenantId)],['Rendez-vous',rdvTxt(e)],['Attestation',a?'N° '+(a.numero||'')+' du '+frDate(a.date)+(a.conclusion==='danger'?' · danger, appareil mis à l\'arrêt':a.conclusion==='anomalie'?' · anomalies constatées':' · bon état'):'pas encore faite']],
-    rapports:reDe(e.id).slice().reverse().map(r=>({titre:new Date(r.le).toLocaleDateString('fr-FR')+' à '+new Date(r.le).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})+' · '+(r.parNom||''),etiquette:r.statut==='Probleme'?'Problème':r.statut==='Signaler'?'À signaler':'RAS',texte:r.texte,photos:r.photos}))});
+    rapports:reDe(e.id).slice().reverse().map(r=>({titre:new Date(r.le).toLocaleDateString('fr-FR')+' à '+new Date(r.le).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})+' · '+(r.parNom||''),etiquette:r.statut==='Probleme'?'Problème':r.statut==='Signaler'?'À signaler':'RAS',texte:texteFrPdf(r.texte,r.texteFr,r.langue,r.vocal),photos:r.photos}))});
     hideToast();telechargerPdf(b,'Rapport entretien '+(e.nom||'')+' '+S.today+'.pdf');}
   catch(x){toast(x&&x.message==='lib'?'Le module PDF n\'a pas pu être chargé. Vérifie la connexion.':'Création du PDF impossible.');}}
 async function pdfIntervention(iid){const i=S.I.find(x=>x.id===iid);if(!i)return;const c=chOf(i)||{};toast('Création du PDF…',true);
   try{const n=diff(i.debut,i.fin)+1;const b=await pdfRapport({titre:'RAPPORT D\'INTERVENTION',sousTitre:chName(i)+(i.chantierId?'':' · intervention ponctuelle'),
     infos:[['Chantier / client',chName(i)],['Adresse',c.adresse],['Contact',c.contact],['Travaux',i.travaux],['Dates',n>1?'du '+fmtIso(i.debut)+' au '+fmtIso(i.fin)+' '+i.fin.slice(0,4):fmtIso(i.debut)+' '+i.debut.slice(0,4)],['Intervenants',who(i)],['Heures',i.heures?fmtH(i.heures):'']],
-    rapports:i.rapports.map(r=>{const t=teById(r.techId);return {titre:fmtIso(r.date)+' · '+(t?t.nom:'')+(r.heures?' · '+fmtH(r.heures):''),etiquette:r.statut==='Problème'?'Problème':r.statut==='Fait'?'Terminé':r.statut||'',texte:r.observation,photos:r.photos};})});
+    rapports:i.rapports.map(r=>{const t=teById(r.techId);return {titre:fmtIso(r.date)+' · '+(t?t.nom:'')+(r.heures?' · '+fmtH(r.heures):''),etiquette:r.statut==='Problème'?'Problème':r.statut==='Fait'?'Terminé':r.statut||'',texte:texteFrPdf(r.observation,r.observationFr,r.langue,r.vocal),photos:r.photos};})});
     hideToast();telechargerPdf(b,'Rapport intervention '+chName(i)+' '+i.debut+'.pdf');}
   catch(x){toast(x&&x.message==='lib'?'Le module PDF n\'a pas pu être chargé. Vérifie la connexion.':'Création du PDF impossible.');}}
 
@@ -2336,15 +2397,93 @@ function envoiForm(aid){
     catch(x){const m=String(x&&x.message||x);return /quota/.test(m)?'Limite de mails du jour atteinte. Réessaie demain.':/hors ligne/.test(m)?'Pas de réseau.':'Envoi impossible : '+m;}},{submit:'Envoyer'});
 }
 
+/* ---------- Quitus de levée des réserves (chantiers), signé par le client sur le téléphone ---------- */
+function quitusForm(cid){
+  const c=chById(cid);if(!c)return;closeDrawer();closeModal();const me=myTech();
+  let D=null;try{D=JSON.parse(localStorage.getItem('atlas-quitus-'+cid)||'null');}catch(x){}
+  if(!D||D.fini)D={chantier:c.nom||'',adresse:c.adresse||'',client:c.client||'',qualite:'Maître d\'ouvrage',reference:'',lot:'Chauffage, ventilation, climatisation, plomberie',dateReception:'',reserves:'',dateLevee:S.today,observations:'',faitA:'',le:S.today,
+    entNom:ls.get('atlas-tech-nom')||(S.owner?'':(me?(isST(me)?(me.contact||me.nom):[me.prenom,me.nomFamille].filter(Boolean).join(' ')||me.nom):'')),entSig:S.owner?'':ls.get('atlas-sig-tech'),cliNom:'',cliSig:''};
+  prechargerPdf();
+  const ov=document.createElement('div');ov.id='attx';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label','Quitus de levée des réserves');document.body.appendChild(ov);document.documentElement.classList.add('attx-on');
+  const garder=()=>{try{localStorage.setItem('atlas-quitus-'+cid,JSON.stringify(D));}catch(x){}};
+  const fermer=()=>{ov.remove();document.documentElement.classList.remove('attx-on');render();};
+  const T=(k,l,o)=>{o=o||{};return `<label class="fld">${l}<input type="${o.type||'text'}" name="${k}" value="${esc(D[k]||'')}" maxlength="${o.max||160}" ${o.ph?`placeholder="${esc(o.ph)}"`:''}></label>`;};
+  ov.innerHTML=`<div class="ah"><button class="btn" type="button" data-q="fermer">Fermer</button><b>Quitus de levée des réserves</b><span class="sp"></span><span class="muted" style="color:#dfe">brouillon gardé</span></div>
+   <form class="ab" id="qf" novalidate>
+    <div class="as"><h3>Chantier</h3><div class="g2">${T('chantier','Chantier')}${T('adresse','Adresse')}${T('client','Client / maître d\'ouvrage')}${T('qualite','Qualité du signataire',{ph:'Maître d\'ouvrage, syndic, gérant…'})}${T('reference','N° de devis / marché')}${T('lot','Lot')}</div>
+     ${T('dateReception','Réception des travaux prononcée le (date du PV)',{type:'date'})}</div>
+    <div class="as"><h3>Réserves levées</h3><label class="fld">Une réserve par ligne<textarea name="reserves" rows="6" maxlength="3000" placeholder="Ex. Calorifuge manquant en chaufferie&#10;Fuite au raccord du radiateur ch. 2&#10;Étiquetage des vannes">${esc(D.reserves)}</textarea></label>
+     ${T('dateLevee','Réserves levées le',{type:'date'})}<label class="fld">Observations (facultatif)<textarea name="observations" rows="3" maxlength="1200">${esc(D.observations)}</textarea></label></div>
+    <div class="as"><h3>Signatures</h3><div class="g2">${T('faitA','Fait à',{ph:'Ville'})}${T('le','Le',{type:'date'})}</div>
+     <div class="sigw">${T('entNom','Pour Atlas Énergie : nom du signataire')}<canvas id="qs-e" aria-label="Signature pour l'entreprise"></canvas><div class="row" style="gap:8px"><button class="btn" type="button" data-q="eff-e">Effacer</button></div></div>
+     <div class="sigw" style="margin-top:12px">${T('cliNom','Client : nom et prénom')}<p class="muted" style="margin:0">Le client signe ci-dessous, ce qui vaut « bon pour quitus ».</p><canvas id="qs-c" aria-label="Signature du client"></canvas><div class="row" style="gap:8px"><button class="btn" type="button" data-q="eff-c">Effacer</button></div></div></div>
+    <p class="err" id="q-err" role="alert"></p></form>
+   <div class="af"><button class="btn primary big" type="button" data-q="valider">Valider et créer le PDF</button></div>`;
+  const pE=sigPad(ov.querySelector('#qs-e'),D.entSig,()=>{D.entSig=pE.png();garder();});const pC=sigPad(ov.querySelector('#qs-c'),D.cliSig,()=>{D.cliSig=pC.png();garder();});
+  const lire=()=>{Array.from(ov.querySelector('#qf').elements).forEach(el=>{if(el.name)D[el.name]=el.value.trim();});};
+  ov.addEventListener('input',()=>{lire();garder();});
+  ov.addEventListener('click',async ev=>{const b=ev.target.closest('[data-q]');if(!b)return;const k=b.dataset.q;
+    if(k==='fermer'){lire();garder();fermer();return;}
+    if(k==='eff-e'){pE.clear();D.entSig='';garder();return;}
+    if(k==='eff-c'){pC.clear();D.cliSig='';garder();return;}
+    if(k==='valider'){lire();const err=ov.querySelector('#q-err');const L=D.reserves.split('\n').map(x=>x.replace(/^[-•*\d.)\s]+/,'').trim()).filter(Boolean);
+      const pb=!D.chantier?'Indique le chantier.':!L.length?'Indique au moins une réserve levée.':!isIso(D.dateLevee)?'Indique la date de levée des réserves.':!D.client?'Indique le client ou maître d\'ouvrage.':!D.entNom||!D.entSig?'Nom et signature pour Atlas Énergie manquants.':!D.cliNom||!D.cliSig?'Nom et signature du client manquants.':'';
+      if(pb){err.textContent=pb;err.scrollIntoView({block:'center'});return;}
+      b.disabled=true;b.textContent='Création du PDF…';
+      let blobQ;try{blobQ=await pdfQuitus(D,L);}catch(x){b.disabled=false;b.textContent='Valider et créer le PDF';err.textContent=x&&x.message==='lib'?'Le module PDF n\'est pas chargé : ouvre le quitus une fois avec du réseau.':'Création du PDF impossible.';return;}
+      if(!S.owner&&D.entSig)ls.set('atlas-sig-tech',D.entSig);if(D.entNom&&!S.owner)ls.set('atlas-tech-nom',D.entNom);
+      D.fini=true;garder();
+      const nom=('Quitus levée des réserves '+D.chantier+' '+D.le).replace(/[\\/:*?"<>|]+/g,'_')+'.pdf';const url=URL.createObjectURL(blobQ);const file=new File([blobQ],nom,{type:'application/pdf'});
+      ov.querySelector('.af').remove();
+      ov.querySelector('.ab').outerHTML=`<div class="ab"><div class="as" style="text-align:center"><div class="okbig" aria-hidden="true">✓</div><h3 style="font-size:19px">Quitus signé</h3><p style="margin:0 0 4px"><b>${esc(D.chantier)}</b></p><p class="muted" id="q-etat" style="margin:0 0 12px">Enregistrement dans les documents du chantier…</p>
+        <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><button class="btn primary big" type="button" id="q-sh">Partager le PDF</button><a class="btn big" href="${url}" download="${esc(nom)}">Télécharger</a><button class="btn big" type="button" id="q-re" hidden>Réessayer l'enregistrement</button><button class="btn big" type="button" id="q-fin">Terminé</button></div></div></div>`;
+      ov.querySelector('#q-sh').onclick=async()=>{try{if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file],title:nom});else{const a=document.createElement('a');a.href=url;a.download=nom;document.body.appendChild(a);a.click();a.remove();}}catch(x){}};
+      ov.querySelector('#q-fin').onclick=()=>{URL.revokeObjectURL(url);fermer();};
+      const enregistrer=async()=>{const et=ov.querySelector('#q-etat'),re=ov.querySelector('#q-re');re.hidden=true;et.textContent='Enregistrement dans les documents du chantier…';
+        try{const r=await window.__atlasDoc.uploadPdf(blobQ,nom);
+          const o={chantierId:cid,type:'Quitus de levée de réserves',titre:'Quitus de levée des réserves du '+frDate(D.le),fichier:r.id,nom,mime:'application/pdf',taille:blobQ.size,le:new Date().toISOString(),par:S.uid||'',parNom:S.owner?'Bureau':(me?me.nom:''),visibleST:!S.owner&&isST(me)};
+          await S.db.doc('documents/'+coll('documents').doc().id).set(o);et.innerHTML='<b class="st ok">Enregistré</b> dans les documents du chantier. Le bureau le retrouve dans la page du chantier.';}
+        catch(x){et.textContent=/hors ligne/.test(String(x&&x.message))?'Pas de réseau : télécharge ou partage le PDF maintenant, puis réessaie l\'enregistrement quand tu as du réseau.':'Enregistrement impossible pour le moment. Réessaie.';re.hidden=false;}};
+      ov.querySelector('#q-re').onclick=enregistrer;enregistrer();}
+  });
+}
+async function pdfQuitus(D,L){
+  const J=await chargerScript(BASE_URL+'jspdf.umd.min.js','jspdf').catch(()=>{throw new Error('lib');});await logoPret();
+  const doc=new J.jsPDF({unit:'mm',format:'a4',compress:true});const X=14,W=182;let y=10;
+  const f=(st,sz)=>{doc.setFont('helvetica',st);doc.setFontSize(sz);};
+  if(logoPdf){try{doc.addImage(logoPdf,'PNG',X,10,42,13.9);}catch(x){}}
+  f('bold',8.6);doc.text('ATLAS ÉNERGIE SARL',X+W,13,{align:'right'});f('normal',7);['16 rue de la Division Leclerc, 57445 Reding','Tél. 03 87 23 51 87  |  contact@atlas-energie.fr','www.atlasenergie57.com','SIRET 508 519 345 00013  |  APE 4322B'].forEach((l,k)=>doc.text(l,X+W,16.5+k*3,{align:'right'}));
+  y=36;f('bold',14);doc.text('QUITUS DE LEVÉE DES RÉSERVES',105,y,{align:'center'});y+=8;
+  doc.setLineWidth(0.2);doc.setDrawColor(90,90,90);
+  const ligne=(l,v2)=>{const t=doc.splitTextToSize(String(v2||''),W-52);const h=Math.max(6,t.length*4+2.4);doc.setFillColor(242,242,242);doc.rect(X,y,48,h,'FD');doc.rect(X+48,y,W-48,h);f('bold',8.6);doc.text(l,X+2,y+4.2);f('normal',8.6);doc.text(t,X+50,y+4.2);y+=h;};
+  ligne('Chantier',D.chantier);ligne('Adresse',D.adresse);ligne('Client / maître d\'ouvrage',D.client+(D.qualite?' ('+D.qualite+')':''));ligne('Entreprise','ATLAS ÉNERGIE SARL'+(D.lot?', lot '+D.lot:''));if(D.reference)ligne('N° de devis / marché',D.reference);ligne('Réception des travaux',isIso(D.dateReception)?'prononcée le '+frDate(D.dateReception):'');
+  y+=6;f('normal',9.4);
+  const intro='Le maître d\'ouvrage soussigné atteste que les réserves formulées lors de la réception des travaux'+(isIso(D.dateReception)?' du '+frDate(D.dateReception):'')+', énumérées ci-dessous, ont été levées par l\'entreprise ATLAS ÉNERGIE SARL le '+frDate(D.dateLevee)+'. Il lui donne quitus de la levée de ces réserves.';
+  const ti=doc.splitTextToSize(intro,W);doc.text(ti,X,y);y+=ti.length*4.6+4;
+  doc.setFillColor(217,217,217);doc.rect(X,y,W,6.5,'FD');f('bold',8.8);doc.text('N°',X+2,y+4.4);doc.text('Réserve',X+14,y+4.4);doc.text('État',X+W-24,y+4.4);y+=6.5;
+  L.forEach((r,k)=>{const t=doc.splitTextToSize(r,W-42);const h=Math.max(6.5,t.length*4.2+2.6);if(y+h>230){doc.addPage();y=16;}doc.rect(X,y,12,h);doc.rect(X+12,y,W-38,h);doc.rect(X+W-26,y,26,h);f('normal',8.8);doc.text(String(k+1),X+6,y+4.5,{align:'center'});doc.text(t,X+14,y+4.5);
+    doc.setDrawColor(30,122,51);doc.setLineWidth(0.6);doc.lines([[0.9,1],[1.8,-2.4]],X+W-23,y+3.6);doc.setLineWidth(0.2);doc.setDrawColor(90,90,90);f('bold',8.6);doc.setTextColor(30,122,51);doc.text('Levée',X+W-18.5,y+4.5);doc.setTextColor(0,0,0);y+=h;});
+  if(D.observations){y+=5;f('bold',9);doc.text('Observations',X,y);y+=4.2;f('normal',9);const to=doc.splitTextToSize(D.observations,W);doc.text(to,X,y);y+=to.length*4.3;}
+  if(y>212){doc.addPage();y=16;}
+  y+=8;f('normal',9.4);doc.text('Fait à '+(D.faitA||'..............................')+', le '+(isIso(D.le)?frDate(D.le):'...... / ...... / ............'),X,y);y+=5;
+  const w2=(W-6)/2,hb=46;f('bold',8.6);doc.setFillColor(242,242,242);doc.rect(X,y,w2,7,'FD');doc.rect(X+w2+6,y,w2,7,'FD');doc.text('Pour l\'entreprise ATLAS ÉNERGIE',X+2,y+4.6);doc.text('Le client / maître d\'ouvrage',X+w2+8,y+4.6);y+=7;
+  doc.rect(X,y,w2,hb);doc.rect(X+w2+6,y,w2,hb);f('normal',8.6);doc.text('Nom : '+D.entNom,X+2,y+5);doc.text('Nom : '+D.cliNom+(D.qualite?' ('+D.qualite+')':''),X+w2+8,y+5);f('italic',8.4);doc.text('Bon pour quitus',X+w2+8,y+9.6);
+  const sig=(d,x0,y0,mw,mh)=>{if(!d)return;try{const p=doc.getImageProperties(d);const k=Math.min(mw/p.width,mh/p.height);doc.addImage(d,'PNG',x0,y0,p.width*k,p.height*k);}catch(x){}};
+  sig(D.entSig,X+3,y+9,w2*0.55,hb-12);sig(D.cliSig,X+w2+9,y+12,w2-8,hb-15);
+  const cach=S.reg&&S.reg.cachet;if(cach){try{const p=doc.getImageProperties(cach);const k=Math.min((w2*0.4)/p.width,(hb-10)/p.height);doc.addImage(cach,'JPEG',X+w2-p.width*k-2,y+hb-p.height*k-2,p.width*k,p.height*k);}catch(x){}}
+  else{doc.setTextColor(30,122,51);f('bold',7);doc.text('ATLAS ÉNERGIE SARL',X+w2-2,y+hb-9,{align:'right'});f('normal',6.4);doc.text('57445 Reding · 03 87 23 51 87',X+w2-2,y+hb-5.8,{align:'right'});doc.text('SIRET 508 519 345 00013',X+w2-2,y+hb-2.8,{align:'right'});doc.setTextColor(0,0,0);}
+  return doc.output('blob');
+}
+
 /* ---------- Aperçu : voir l'appli comme un sous-traitant ---------- */
-function apercuDebut(id){const t=teById(id);if(!t||!S.owner)return;closeDrawer();closeModal();S.apercu=id;S.owner=false;S.view='moi';
+function apercuDebut(id){const t=teById(id);if(!t||!S.owner)return;closeDrawer();closeModal();S.apercu=id;S.owner=false;S.view='moi';S.apercuRetour=isST(t)?'soustraitants':'bureau';
   setNotice('apercu',`<span>Aperçu : tu vois l'appli comme <b>${esc(t.nom)}</b>. Ce que tu fais ici est enregistré pour de vrai.</span><button class="btn primary" type="button" data-apercu-fin>Quitter l'aperçu</button>`);
   recompute();render();window.scrollTo(0,0);}
-function apercuFin(){if(!S.apercu)return;S.apercu='';S.owner=true;setNotice('apercu',null);S.view='soustraitants';closeDrawer();recompute();render();window.scrollTo(0,0);}
+function apercuFin(){if(!S.apercu)return;S.apercu='';S.owner=true;setNotice('apercu',null);S.view=S.apercuRetour||'soustraitants';closeDrawer();recompute();render();window.scrollTo(0,0);}
 
 /* ---------- Événements ---------- */
 document.addEventListener('click',ev=>{
-  const t=ev.target.closest('[data-re-new],[data-re-edit],[data-re-pdf],[data-int-pdf],[data-rdv-mail],[data-ent],[data-ent-f],[data-att-new],[data-ent-rdv],[data-ent-abs],[data-ent-edit],[data-ent-new],[data-ct-new],[data-ct-edit],[data-ent-import],[data-att-open],[data-att-send],[data-att-del],[data-apercu],[data-apercu-fin],[data-ent-export],[data-cachet]');
+  const t=ev.target.closest('[data-quitus],[data-vocal],[data-re-new],[data-re-edit],[data-re-pdf],[data-int-pdf],[data-rdv-mail],[data-ent],[data-ent-f],[data-att-new],[data-ent-rdv],[data-ent-abs],[data-ent-edit],[data-ent-new],[data-ct-new],[data-ct-edit],[data-ent-import],[data-att-open],[data-att-send],[data-att-del],[data-apercu],[data-apercu-fin],[data-ent-export],[data-cachet]');
   if(!t||t.closest('#attx'))return;
   if(t.hasAttribute('data-apercu-fin')){apercuFin();return;}
   if(t.dataset.entF){S.entF.f=t.dataset.entF;render();return;}
@@ -2357,6 +2496,8 @@ document.addEventListener('click',ev=>{
   if(t.dataset.attOpen){const a=S.at.find(x=>x.id===t.dataset.attOpen);if(a&&a.fichier&&window.__atlasDoc)window.__atlasDoc.ouvrir(a.fichier,a.nom,'application/pdf');
     else{const it=envois().find(x=>x.id===t.dataset.attOpen);if(it&&it.pdf){const u=URL.createObjectURL(blobDe(it.pdf));const l=document.createElement('a');l.href=u;l.download=it.rec.nom;document.body.appendChild(l);l.click();l.remove();}}return;}
   if(t.dataset.attSend){closeDrawer();envoiForm(t.dataset.attSend);return;}
+  if(t.dataset.quitus){quitusForm(t.dataset.quitus);return;}
+  if(t.dataset.vocal){const id=t.dataset.vocal;t.disabled=true;t.textContent='Chargement…';window.__atlasDoc.photo(id).then(u=>{if(!u){t.textContent='Message vocal indisponible';return;}const a=document.createElement('audio');a.controls=true;a.src=u;t.replaceWith(a);a.play().catch(()=>{});});return;}
   if(t.dataset.reNew){const e=enById(t.dataset.reNew);if(e){closeDrawer();rapportEntForm(e,null);}return;}
   if(t.dataset.reEdit){const r=S.re.find(x=>x.id===t.dataset.reEdit);const e=r&&enById(r.entretienId);if(e){closeDrawer();rapportEntForm(e,r);}return;}
   if(t.dataset.rePdf){pdfEntretien(t.dataset.rePdf);return;}
@@ -2364,7 +2505,7 @@ document.addEventListener('click',ev=>{
   if(t.dataset.rdvMail){const id=t.dataset.rdvMail;t.disabled=true;toast('Envoi de la confirmation…',true);
     window.__atlasDoc.confirmerRdv(id).then(r=>{toast(r.envoye?'Confirmation envoyée à '+r.mail+'.':'Pas de mail pour cet occupant.');openEnt(id);}).catch(x=>{t.disabled=false;toast('Envoi impossible : '+(/hors ligne/.test(String(x&&x.message))?'pas de réseau.':String(x&&x.message||'erreur')));});return;}
   if(!S.owner||!S.db)return;
-  if(t.dataset.apercu){apercuDebut(t.dataset.apercu);return;}
+  if(t.dataset.apercu){ev.stopImmediatePropagation();apercuDebut(t.dataset.apercu);return;}
   if(t.hasAttribute('data-ct-new')){contratForm(null);return;}
   if(t.dataset.ctEdit){contratForm(ctById(t.dataset.ctEdit));return;}
   if(t.dataset.entNew){entForm(null,t.dataset.entNew);return;}
@@ -2405,6 +2546,8 @@ html.attx-on,html.attx-on body{overflow:hidden}
 .opr input[value=nok]:checked+span{background:#c53b33;border-color:#c53b33}.opr input[value=so]:checked+span{background:#56675c;border-color:#56675c}
 @media(max-width:430px){.opr{grid-template-columns:1fr}}
 .sigw{display:grid;gap:6px}.sigw canvas{width:100%;height:170px;border:1.5px dashed #9aa79c;border-radius:12px;background:#fff;touch-action:none}
+.voix{display:grid;gap:8px;padding:10px 12px;border:1px dashed #b9c6ba;border-radius:10px;background:var(--paper)}.voix select{font-size:15px;padding:8px;border-radius:8px;border:1px solid var(--line);max-width:100%}.voix audio,.vocal audio{width:100%;max-width:420px}
+details.orig{font-size:13px;color:var(--muted);margin:2px 0 6px}details.orig summary{cursor:pointer}
 .alerte{margin:0;padding:10px 12px;border-radius:10px;background:#fdecea;color:#8a1f17;font-weight:700}
 .btn.big{min-height:48px;padding:10px 18px;font-size:16px}
 .okbig{width:64px;height:64px;border-radius:50%;background:#1e7a33;color:#fff;font:800 36px/64px var(--f-display);margin:6px auto 4px}
