@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="4d8505a27301">
+<meta name="atlas-version" content="398b166c2b09">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -353,6 +353,7 @@ const PHONE=!!(window.matchMedia&&matchMedia('(pointer:coarse)').matches&&Math.m
 const LANGS=[['fr','Français'],['sq','Shqip (albanais)'],['pt','Português'],['tr','Türkçe'],['ar','العربية (arabe)'],['ro','Română'],['pl','Polski'],['es','Español'],['it','Italiano'],['en','English'],['de','Deutsch'],['hr','Hrvatski / Srpski / Bosanski'],['uk','Українська'],['ru','Русский']];
 let LANG=LS.get('atlas-lang')||'fr';if(!LANGS.some(l=>l[0]===LANG))LANG='fr';
 const ENTREES={'bureau':'Accès bureau','techniciens':'Accès techniciens','sous-traitants':'Accès sous-traitants'};
+try{if(new URLSearchParams(location.search).has('maj'))history.replaceState(null,'',location.pathname+location.hash);}catch(e){}
 let ENTREE='';try{const q=new URLSearchParams(location.search).get('acces');if(q&&ENTREES[q]){localStorage.setItem('atlas-entree',q);history.replaceState(null,'',location.pathname);}ENTREE=localStorage.getItem('atlas-entree')||'';if(!ENTREES[ENTREE])ENTREE='';}catch(e){}
 const MODELE=/iPhone/.test(UA)?'iPhone':/iPad/.test(UA)?'iPad':/Android/.test(UA)?(((/;\s*([^;)]+?)\s+Build\//.exec(UA))||[])[1]||'Android'):/Windows/.test(UA)?'PC Windows':/Mac/.test(UA)?'Mac':'Navigateur';
 function rpc(fn){const args=[].slice.call(arguments,1);
@@ -561,7 +562,8 @@ async function verifVersion(){
   try{const t=await fetch(location.pathname+'?maj='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'');
     const m=/name="atlas-version" content="([0-9a-f]{12})"/.exec(t);majDispo=!!(m&&m[1]!==VERSION);}catch(e){}
   majBar();return majDispo;}
-async function mettreAJour(){toast('Mise à jour de l\'appli…');try{await fetch(location.pathname,{cache:'reload'});}catch(e){}setTimeout(()=>location.reload(),300);}
+// On recharge par une adresse unique (?maj=…) : ni le téléphone ni le serveur de GitHub ne peuvent resservir l'ancienne page.
+async function mettreAJour(){toast('Mise à jour de l\'appli…');try{sessionStorage.setItem('atlas-maj','1');}catch(e){}try{await fetch(location.pathname,{cache:'reload'});}catch(e){}location.replace(location.pathname+'?maj='+Date.now()+location.hash);}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-derniereVerif>15*60000)verifVersion();});
 /* Réglage des notifications (onglet Bureau) */
 async function boiteNotif(box){
@@ -727,6 +729,7 @@ async function setup(){
     try{apply(await rpc('sync',-1,token));if(await verifVersion()){mettreAJour();return;}toast('Planning et appli à jour.');}catch(e){toast(msg(e));}
     b.disabled=false;b.classList.remove('spin');};
   if(mode==='bureau'&&PHONE)document.documentElement.classList.add('atlas-lecture');
+  try{if(sessionStorage.getItem('atlas-maj')){sessionStorage.removeItem('atlas-maj');setTimeout(()=>toast('Appli mise à jour.'),600);}}catch(e){}
   setTimeout(verifVersion,8000);
   ready();
 }
