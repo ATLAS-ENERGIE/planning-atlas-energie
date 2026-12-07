@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="398b166c2b09">
+<meta name="atlas-version" content="a67734d735ef">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -843,6 +843,7 @@ window.__atlasDoc={
     setTimeout(()=>URL.revokeObjectURL(url),120000);},
   remove:id=>{rpc('deletePhoto',id,token).catch(()=>{});},
   uploadPdf:async(blob,nom)=>{const b64=await toB64(blob);try{const r=await rpc('uploadDoc',b64,nom,token);return Object.assign({nom},r);}catch(e){throw new Error(clean(e));}},
+  photo:id=>loadPhoto(id),
   confirmerRdv:async id=>{try{const r=await rpc('confirmerRdv',id,token);try{await sync(true);}catch(x){}return r;}catch(e){throw new Error(clean(e));}},
   envoyer:async(id,roles)=>{try{const r=await rpc('envoyerAttestation',id,roles,token);sync(true);return r;}catch(e){throw new Error(clean(e));}},
   vu:id=>{rpc('marquerVu',id,token).then(()=>sync(true)).catch(()=>{});}
@@ -1315,7 +1316,7 @@ function openDrawer(id){
      ${canAdd?`<button class="btn primary" type="button" data-new-rap="${esc(i.id)}">${S.owner?'+ Ajouter un rapport':'+ Faire mon rapport'}</button>`:''}
      ${rs.length?`<div class="rps">${rs.map(r=>rapHtml(r)).join('')}</div>`:'<div class="muted">Aucun rapport pour l\'instant.</div>'}
      ${!canAdd&&S.db&&!S.owner&&!me?'<div class="muted">Choisis ton nom (en haut de la page) pour faire un rapport.</div>':''}</section>
-    ${S.owner?`<div class="row"><button class="btn" type="button" data-edit-inter="${esc(i.id)}">Modifier l'intervention</button><button class="btn danger" type="button" data-del-inter="${esc(i.id)}">Supprimer</button></div>`:''}`);
+    ${S.owner?`<div class="row">${i.rapports.length?`<button class="btn primary" type="button" data-int-pdf="${esc(i.id)}">Créer le PDF du rapport</button>`:''}<button class="btn" type="button" data-edit-inter="${esc(i.id)}">Modifier l'intervention</button><button class="btn danger" type="button" data-del-inter="${esc(i.id)}">Supprimer</button></div>`:''}`);
 }
 function showDrawer(color,title,sub,body){
   $('#drawer').innerHTML=`<div class="ov" data-close></div><aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drT">
@@ -1371,12 +1372,19 @@ function docForm(cid){
     return ok?true:undefined;},
   {submit:'Ajouter',onReady:f=>{const inp=f.querySelector('#dc-f');inp.addEventListener('change',()=>{file=(inp.files&&inp.files[0])||null;f.querySelector('#dc-fn').textContent=file?file.name:'';});}});
 }
-async function compress(file){
+/* Photo horodatée : date et heure de prise de vue (et le lieu) inscrites en bas de l'image. */
+function horodatage(file,lieuTxt){const t=file&&file.lastModified>946684800000&&file.lastModified<=Date.now()+60000?new Date(file.lastModified):new Date();
+  return pad(t.getDate())+'/'+pad(t.getMonth()+1)+'/'+t.getFullYear()+' à '+pad(t.getHours())+'h'+pad(t.getMinutes())+(lieuTxt?' · '+lieuTxt:'');}
+async function compress(file,legende){
   const url=URL.createObjectURL(file);
   try{
     const img=await new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=rej;im.src=url;});
     const M=1600;let w=img.naturalWidth,h=img.naturalHeight;const k=Math.min(1,M/Math.max(w,h));w=Math.max(1,Math.round(w*k));h=Math.max(1,Math.round(h*k));
-    const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);
+    const c=document.createElement('canvas');c.width=w;c.height=h;const cx=c.getContext('2d');cx.drawImage(img,0,0,w,h);
+    if(legende){const fs=Math.max(14,Math.round(Math.min(w,h)*0.034));cx.font=`600 ${fs}px Arial, sans-serif`;let txt=legende;
+      while(txt.length>12&&cx.measureText(txt).width>w-fs*1.4)txt=txt.slice(0,-2);if(txt!==legende)txt=txt.replace(/\s*\S?$/,'')+'…';
+      const bh=Math.round(fs*1.7);cx.fillStyle='rgba(0,0,0,.58)';cx.fillRect(0,h-bh,Math.min(w,cx.measureText(txt).width+fs*1.4),bh);
+      cx.fillStyle='#fff';cx.textBaseline='middle';cx.fillText(txt,Math.round(fs*0.7),h-bh/2);}
     const b=await new Promise(res=>c.toBlob(res,'image/jpeg',0.8));
     return b||file;
   }catch(e){return ['image/jpeg','image/png','image/webp'].indexOf(file.type)>=0?file:null;}
@@ -1402,7 +1410,7 @@ function rapportForm(i,r){
    ${stR?'':`<label class="fld" for="r-h">Heures travaillées<input type="number" id="r-h" name="heures" min="0" max="24" step="0.25" inputmode="decimal" value="${r?esc(r.heures):''}" placeholder="Ex. 7,5"></label>`}</div>
    <div class="fld">Où en est l'intervention ?<div class="choice" role="group" aria-label="Statut">${ST_RAP.map(s=>`<button type="button" data-st="${esc(s)}" aria-pressed="${s===st}">${esc(ST_RAP_LBL[s])}</button>`).join('')}</div></div>
    <label class="fld" for="r-o">Observations (travaux faits, réserves, matériel manquant…)<textarea id="r-o" name="observation" maxlength="2000">${esc(r?r.observation:'')}</textarea></label>
-   <div class="fld">Photos<div id="r-ph"></div>
+   <div class="fld">Photos (la date et l'heure sont inscrites dessus)<div id="r-ph"></div>
     ${S.assets?`<label class="btn" for="r-f" style="justify-self:start">+ Ajouter des photos</label><input type="file" id="r-f" accept="image/*" multiple hidden>`:'<span class="muted">L\'ajout de photos n\'est pas disponible avec ton accès.</span>'}</div>`,
   async f=>{
     const techId=S.owner?v(f,'techId'):me.id;const date=v(f,'date');const hs=String((f.elements.heures&&f.elements.heures.value)||'').replace(',','.');const heures=hs===''?0:Number(hs);
@@ -1413,7 +1421,7 @@ function rapportForm(i,r){
     if(files.length){
       if(!S.assets)return 'L\'ajout de photos n\'est pas disponible avec ton accès.';
       for(let k=0;k<files.length;k++){toast(`Envoi des photos ${k+1}/${files.length}…`,true);
-        const b=await compress(files[k]);if(!b)continue;
+        const b=await compress(files[k],horodatage(files[k],(chOf(i)||{}).adresse||chName(i)));if(!b)continue;
         try{const res=await S.assets.upload(b,{type:b.type&&b.type.indexOf('image/')===0?b.type:'image/jpeg'});ids.push(res.id);}
         catch(e){hideToast();const c=e&&e.code;return c==='too_large'?'Une photo est trop lourde.':c==='quota_or_state'?'L\'espace photos est plein. Préviens le bureau.':'Envoi de photo impossible pour le moment. Réessaie.';}}
       hideToast();
@@ -1705,7 +1713,7 @@ async function pickMe(id){
 /*@ENTRETIENS-DEBUT*/
 /* ---------- Entretiens annuels : contrats, fiches chaudières, attestations ---------- */
 const BASE_URL='https://atlas-energie.github.io/planning-atlas-energie/';
-S.ct=[];S.en=[];S.at=[];S.entF={c:ls.get('atlas-ent-c'),f:'tous',q:''};S.apercu='';
+S.ct=[];S.en=[];S.at=[];S.re=[];S.entF={c:ls.get('atlas-ent-c'),f:'tous',q:''};S.apercu='';
 const ctById=id=>S.ct.find(c=>c.id===id);
 const enById=id=>S.en.find(e=>e.id===id);
 const ENERGIES=['Gaz','Fioul','Autre'];
@@ -1727,7 +1735,11 @@ function smsRdv(e){const n=mobileDe(e);if(!n||!isIso(e.rdv))return '';
 const confOk=e=>!!(e.rdvConfirme&&e.rdvConfirme.rdv===e.rdv&&(e.rdvConfirme.rdvH||'')===(e.rdvH||''));
 
 /* Ce que voit la personne connectée (ou le sous-traitant en aperçu) */
-function entsVus(){if(S.owner)return S.en;const me=myTech();return me?S.en.filter(e=>e.intervenantId===me.id):[];}
+const accesCt=(c,id)=>!!c&&Array.isArray(c.acces)&&c.acces.indexOf(id)>=0;
+function entsVus(){if(S.owner)return S.en;const me=myTech();return me?S.en.filter(e=>e.intervenantId===me.id||accesCt(ctById(e.contratId),me.id)):[];}
+const ST_RE=[['RAS','Rien à signaler'],['Signaler','À signaler'],['Probleme','Problème / travaux à prévoir']];
+const reDe=eid=>S.re.filter(r=>r.entretienId===eid).sort((a,b)=>String(b.le).localeCompare(String(a.le)));
+const tagRe=st=>st==='Probleme'?'<b class="st bad">Problème</b>':st==='Signaler'?'<b class="st warn">À signaler</b>':'<b class="st ok">RAS</b>';
 function docsVus(){if(!S.apercu)return S.docs;const chs={};S.it.forEach(i=>{if(Array.isArray(i.techIds)&&i.techIds.indexOf(S.apercu)>=0)chs[i.chantierId]=true;});
   return S.docs.filter(d=>d.stId?d.stId===S.apercu:(d.visibleST===true&&chs[d.chantierId]));}
 
@@ -1763,7 +1775,7 @@ function drawEntretiens(){
     h+=`<div class="ent-top">${S.ct.length>1?`<select id="ent-c" aria-label="Contrat">${S.ct.map(x=>`<option value="${esc(x.id)}" ${x.id===c.id?'selected':''}>${esc(x.nom)}</option>`).join('')}</select>`:`<h2>${esc(c.nom)}</h2>`}
       <span class="sp"></span><button class="btn" type="button" data-ct-new>+ Contrat</button></div>
      <div class="box ent-ct"><div class="ent-ct-i"><div><b>${esc(c.client||'Client non précisé')}</b>${c.reference?` <span class="muted">· devis / contrat ${esc(c.reference)}</span>`:''}</div>
-       <div class="muted">${c.clientMail?esc(c.clientMail):'<b class="st warn">pas de mail client</b>'}${c.echeance?' · tout faire avant le '+esc(frDate(c.echeance)):''}${c.intervenantId?' · intervenant : '+esc(nomInt(c.intervenantId)):''}</div>
+       <div class="muted">${c.clientMail?esc(c.clientMail):'<b class="st warn">pas de mail client</b>'}${c.echeance?' · tout faire avant le '+esc(frDate(c.echeance)):''}${c.intervenantId?' · intervenant : '+esc(nomInt(c.intervenantId)):''}${Array.isArray(c.acces)&&c.acces.length?' · accès : '+esc(c.acces.map(nomInt).filter(Boolean).join(', ')):''}</div>
        <div class="ent-bar" role="img" aria-label="${fait} sur ${L.length} faits"><i style="width:${pct}%"></i></div><div><b>${fait} / ${L.length}</b> entretiens faits (${pct} %)</div></div>
       <div class="ent-ct-a"><button class="btn" type="button" data-ct-edit="${esc(c.id)}">Modifier le contrat</button><button class="btn" type="button" data-ent-import="${esc(c.id)}">Importer la liste Excel</button><button class="btn" type="button" data-ent-new="${esc(c.id)}">+ Fiche</button><button class="btn" type="button" data-ent-export="${esc(c.id)}">Exporter le suivi</button><button class="btn" type="button" data-cachet>Réglages des attestations</button></div></div>`;
   }else{L=entsVus();
@@ -1777,7 +1789,7 @@ function drawEntretiens(){
   const q=e=>esc([e.num,e.nom,e.adresse,e.cp,e.ville,e.tel,e.marque,e.modele].join(' ').toLowerCase());
   if(own&&!narrow()){
     h+=`<div class="box tblw"><table class="tbl ent-t"><thead><tr><th>N°</th><th>Occupant</th><th>Téléphone</th><th>Chaudière</th><th>Intervenant</th><th>RDV</th><th>État</th><th></th></tr></thead><tbody>${V.map(e=>{const a=derniereAtt(e);
-      return `<tr class="click" data-ent="${esc(e.id)}" data-q="${q(e)}"><td class="num">${esc(pad3(e.num))}</td><td><b>${esc(e.nom||'Sans nom')}</b><div class="muted">${esc(lieu(e))}</div></td><td class="num">${esc(e.tel||'')}</td><td>${esc(chaudTxt(e))}</td><td>${esc(nomInt(e.intervenantId))}</td><td>${esc(rdvTxt(e))}</td><td>${tagEnt(e)}${a&&a.attente?'<div class="muted">envoi en attente</div>':''}</td><td>${a&&a.fichier?`<button class="btn" type="button" data-att-open="${esc(a.id)}">PDF</button>`:''}</td></tr>`;}).join('')}</tbody></table></div>`;
+      return `<tr class="click" data-ent="${esc(e.id)}" data-q="${q(e)}"><td class="num">${esc(pad3(e.num))}</td><td><b>${esc(e.nom||'Sans nom')}</b><div class="muted">${esc(lieu(e))}</div></td><td class="num">${esc(e.tel||'')}</td><td>${esc(chaudTxt(e))}</td><td>${esc(nomInt(e.intervenantId))}</td><td>${esc(rdvTxt(e))}</td><td>${tagEnt(e)}${a&&a.attente?'<div class="muted">envoi en attente</div>':''}${(()=>{const L=reDe(e.id);return L.length?`<div class="muted">${L.length} rapport${L.length>1?'s':''}${L.some(r=>r.statut==='Probleme')?' · <b class="st bad">problème</b>':''}</div>`:'';})()}</td><td>${a&&a.fichier?`<button class="btn" type="button" data-att-open="${esc(a.id)}">PDF</button>`:''}</td></tr>`;}).join('')}</tbody></table></div>`;
   }else{
     h+=`<div class="cards">${V.map(e=>carteEnt(e,{own})).join('')}</div>`;}
   return h;
@@ -1816,10 +1828,41 @@ function openEnt(id){
      ${e.qualite?`<dt>Occupant</dt><dd>${esc(e.qualite)}</dd>`:''}${e.emplacement?`<dt>Chaudière</dt><dd>${esc(e.emplacement)}</dd>`:''}
      ${e.notes?`<dt>Accès, notes</dt><dd>${esc(e.notes)}</dd>`:''}
      <dt>Appareil</dt><dd>${esc(chaudTxt(e))||'Non précisé'}${e.techno?' · '+esc(e.techno):''}${e.serie?`<div class="muted">N° de série ${esc(e.serie)}</div>`:''}${e.annee||e.puissance?`<div class="muted">${e.annee?'installée en '+esc(e.annee):''}${e.annee&&e.puissance?' · ':''}${e.puissance?esc(e.puissance)+' kW':''}</div>`:''}</dd>
-     ${own?`<dt>Intervenant</dt><dd>${esc(nomInt(e.intervenantId))||'Personne'}</dd><dt>Client</dt><dd>${esc(c.client||'')}</dd>`:''}
+     ${own?`<dt>Intervenant</dt><dd>${esc(nomInt(e.intervenantId))||'Personne'}</dd>${c.client?`<dt>Client</dt><dd>${esc(c.client)}</dd>`:''}`:''}
      ${e.absent?`<dt>Absences</dt><dd>${(e.absences||[]).map(x=>esc(frDate(x.le))+(x.note?' : '+esc(x.note):'')).join('<br>')}</dd>`:''}</dl>
     ${own?`<div class="row" style="gap:8px"><button class="btn" type="button" data-ent-edit="${esc(e.id)}">Modifier la fiche</button></div>`:''}
-    <section class="pt"><h3>Attestations</h3>${atts.length?`<div class="docs">${atts.map(attHtml).join('')}</div>`:'<div class="muted">Pas encore d\'attestation.</div>'}</section>`);
+    <section class="pt"><h3>Attestations</h3>${atts.length?`<div class="docs">${atts.map(attHtml).join('')}</div>`:'<div class="muted">Pas encore d\'attestation.</div>'}</section>
+    <section class="pt"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3>Rapports et photos</h3><div class="row" style="gap:8px"><button class="btn" type="button" data-re-new="${esc(e.id)}">+ Rapport / photos</button>${S.owner&&reDe(e.id).length?`<button class="btn" type="button" data-re-pdf="${esc(e.id)}">Créer le PDF</button>`:''}</div></div>
+     ${reDe(e.id).length?`<div class="rps">${reDe(e.id).map(reHtml).join('')}</div>`:'<div class="muted">Aucun rapport. Le technicien peut signaler un problème ou ajouter des photos à tout moment.</div>'}</section>`);
+}
+function reHtml(r){const d=new Date(r.le);const can=S.owner||r.par===S.uid;
+  return `<div class="rp" style="--c:${r.statut==='Probleme'?'var(--bad)':r.statut==='Signaler'?'var(--warn)':'var(--ok)'}"><div class="rp-h"><b>${isNaN(d)?'':esc(d.toLocaleDateString('fr-FR')+' à '+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}))}</b><span>${esc(r.parNom||'')}</span>${tagRe(r.statut)}<span class="sp"></span>${can?`<button type="button" class="linkish" data-re-edit="${esc(r.id)}">Modifier</button>`:''}</div>
+    ${r.texte?`<p class="obs">${esc(r.texte)}</p>`:''}${photosHtml(r.photos)}</div>`;}
+function rapportEntForm(e,r){
+  const me=myTech();if(!S.owner&&!me)return;let st=r?r.statut:'RAS';let files=[];const kept=r?r.photos.slice():[];const removed=[];
+  modal(r?'Modifier le rapport':'Rapport d\'entretien',`<p style="margin:0"><b>${esc(e.nom||'')}</b><br><span class="muted">${esc(lieu(e))}</span></p>
+   <div class="fld">Résultat<div class="choice" role="group" aria-label="Résultat">${ST_RE.map(([k,l])=>`<button type="button" data-st="${k}" aria-pressed="${k===st}">${l}</button>`).join('')}</div></div>
+   <label class="fld" for="re-t">Ce qu'il faut savoir (problème constaté, pièce à changer, accès, remarque du client…)<textarea id="re-t" name="texte" maxlength="2000">${esc(r?r.texte:'')}</textarea></label>
+   <div class="fld">Photos (la date et l'heure sont inscrites dessus)<div id="re-ph"></div>
+    ${S.assets?`<label class="btn" for="re-f" style="justify-self:start">+ Prendre ou ajouter des photos</label><input type="file" id="re-f" accept="image/*" multiple hidden>`:'<span class="muted">L\'ajout de photos n\'est pas disponible ici.</span>'}</div>`,
+  async f=>{const texte=v(f,'texte').slice(0,2000);if(st!=='RAS'&&!texte&&!files.length&&!kept.length)return 'Explique ce qu\'il faut savoir ou ajoute une photo.';
+    const ids=kept.slice();
+    for(let k=0;k<files.length;k++){toast(`Envoi des photos ${k+1}/${files.length}…`,true);const b=await compress(files[k],horodatage(files[k],[e.adresse,e.ville].filter(Boolean).join(', ')));if(!b)continue;
+      try{const res=await S.assets.upload(b,{type:'image/jpeg'});ids.push(res.id);}catch(x){hideToast();return /hors ligne/.test(String(x&&(x.message||x.code)))?'Pas de réseau : réessaie quand tu as du réseau (ton texte reste dans la fenêtre).':'Envoi de photo impossible pour le moment. Réessaie.';}}
+    hideToast();
+    const o={entretienId:e.id,contratId:e.contratId,techId:r?r.techId:(me&&!S.owner?me.id:''),par:r?r.par:(S.uid||''),parNom:r?r.parNom:(S.owner?'Bureau':(me?me.nom:'')),le:r?r.le:new Date().toISOString(),statut:st,texte,photos:ids.slice(0,12)};
+    if(r)o.modifLe=new Date().toISOString();
+    const ok=await write(r?coll('rapportsEnt').doc(r.id):coll('rapportsEnt').doc(),o,'rap');
+    if(ok){toast(S.owner?'Rapport enregistré.':'Rapport envoyé au bureau.');removed.forEach(id=>{if(S.assets)S.assets.delete(id).catch(()=>{});});setTimeout(()=>openEnt(e.id),50);}
+    return ok?true:undefined;},
+  {submit:r?'Enregistrer':'Envoyer le rapport',extra:r?'<button type="button" class="btn danger" id="delRe">Supprimer</button>':'',onReady:f=>{
+    f.querySelectorAll('[data-st]').forEach(b=>b.onclick=()=>{st=b.dataset.st;f.querySelectorAll('[data-st]').forEach(x=>x.setAttribute('aria-pressed',x===b));});
+    const ph=f.querySelector('#re-ph');
+    const paint=()=>{ph.innerHTML=(kept.length||files.length)?`<div class="ph">${kept.map(id=>`<span class="th"><img src="${blob(id)}" alt="Photo"><span class="rm" data-rmk="${esc(id)}" role="button" aria-label="Retirer">×</span></span>`).join('')}${files.map((fl,k)=>`<span class="th"><img src="${URL.createObjectURL(fl)}" alt="Nouvelle photo"><span class="rm" data-rmf="${k}" role="button" aria-label="Retirer">×</span></span>`).join('')}</div>`:'';};
+    paint();
+    ph.addEventListener('click',ev=>{const a=ev.target.closest('[data-rmk]'),b=ev.target.closest('[data-rmf]');if(a){const id=a.dataset.rmk;const k=kept.indexOf(id);if(k>=0){kept.splice(k,1);removed.push(id);}paint();}if(b){files.splice(Number(b.dataset.rmf),1);paint();}});
+    const inp=f.querySelector('#re-f');if(inp)inp.addEventListener('change',()=>{files=files.concat([].slice.call(inp.files||[]).filter(x=>/^image\//.test(x.type)||/\.(jpe?g|png|webp|heic)$/i.test(x.name))).slice(0,Math.max(0,12-kept.length));inp.value='';paint();});
+    const d=f.querySelector('#delRe');if(d)d.onclick=()=>confirmBox('Supprimer le rapport','Supprimer ce rapport et ses photos ?','Supprimer',async()=>{if(await write(coll('rapportsEnt').doc(r.id),null,'rap')){r.photos.forEach(id=>{if(S.assets)S.assets.delete(id).catch(()=>{});});toast('Rapport supprimé.');}});}});
 }
 function attHtml(a){
   const env=Array.isArray(a.envois)&&a.envois.length?a.envois[a.envois.length-1]:null;
@@ -1838,8 +1881,10 @@ function contratForm(c){
    <div class="two"><label class="fld" for="ct-m">Mail du client (reçoit les attestations)<input type="email" id="ct-m" name="clientMail" maxlength="120" value="${esc(x.clientMail)}" autocapitalize="off" spellcheck="false"></label><label class="fld" for="ct-t">Téléphone du client<input type="tel" id="ct-t" name="clientTel" maxlength="30" value="${esc(x.clientTel)}"></label></div>
    <div class="two"><label class="fld" for="ct-d">Début de la campagne<input type="date" id="ct-d" name="debut" value="${esc(x.debut)}"></label><label class="fld" for="ct-e">Tout faire avant le<input type="date" id="ct-e" name="echeance" value="${esc(x.echeance)}"></label></div>
    <div class="two"><label class="fld" for="ct-i">Intervenant par défaut<select id="ct-i" name="intervenantId">${optsId(intervenants(),x.intervenantId,'À choisir')}</select></label><label class="fld" for="ct-co">Préfixe des n° d'attestation<input type="text" id="ct-co" name="code" maxlength="10" value="${esc(x.code)}" placeholder="Ex. LF27 donne LF27-001"></label></div>
+   <div class="fld">Qui voit les entretiens de ce contrat sur son téléphone (en plus de l'intervenant de chaque fiche)<div class="tchk">${intervenants().map(t=>`<label for="ac-${esc(t.id)}" style="--c:${isST(t)?ST_COL:eqColor(t.equipeId)}"><input type="checkbox" id="ac-${esc(t.id)}" name="acces" value="${esc(t.id)}" ${accesCt(x,t.id)?'checked':''}>${esc(t.nom)}</label>`).join('')||'<span class="muted">Aucun technicien enregistré.</span>'}</div>
+    <span class="muted">Ils peuvent fixer un RDV, faire l'attestation et les rapports. La fiche passe à leur nom quand ils fixent le RDV.</span></div>
    <label class="fld" for="ct-re">Remarques<input type="text" id="ct-re" name="remarques" maxlength="500" value="${esc(x.remarques)}"></label>`,
-  async f=>{const o=Object.assign({},c||{},{nom:v(f,'nom'),client:v(f,'client'),clientMail:v(f,'clientMail').toLowerCase(),clientTel:v(f,'clientTel'),reference:v(f,'reference'),code:v(f,'code').toUpperCase().replace(/[^A-Z0-9-]/g,''),debut:v(f,'debut'),echeance:v(f,'echeance'),intervenantId:v(f,'intervenantId'),remarques:v(f,'remarques')});delete o.id;
+  async f=>{const o=Object.assign({},c||{},{nom:v(f,'nom'),client:v(f,'client'),clientMail:v(f,'clientMail').toLowerCase(),clientTel:v(f,'clientTel'),reference:v(f,'reference'),code:v(f,'code').toUpperCase().replace(/[^A-Z0-9-]/g,''),debut:v(f,'debut'),echeance:v(f,'echeance'),intervenantId:v(f,'intervenantId'),remarques:v(f,'remarques'),acces:[].slice.call(f.querySelectorAll('input[name="acces"]:checked')).map(x=>x.value)});delete o.id;
     if(!o.nom)return 'Indique le nom du contrat.';if(o.clientMail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.clientMail))return 'Mail du client invalide.';
     if(!c)o.le=new Date().toISOString();const ref=c?coll('contrats').doc(c.id):coll('contrats').doc();
     const ok=await write(ref,o,'plan');if(ok){S.entF.c=ref.id;ls.set('atlas-ent-c',ref.id);S.view='entretiens';}return ok?true:undefined;},
@@ -1870,9 +1915,10 @@ function rdvForm(e){
    ${e.tel?`<p style="margin:0"><a class="btn" href="${esc(telHref(e.tel))}">Appeler ${esc(e.tel)}</a></p>`:''}
    <div class="two"><label class="fld" for="rv-d">Date<input type="date" id="rv-d" name="rdv" value="${esc(e.rdv||'')}"></label><label class="fld" for="rv-h">Heure<input type="time" id="rv-h" name="rdvH" value="${esc(e.rdvH||'')}"></label></div>
    ${e.mail?`<label style="display:flex;gap:8px;align-items:flex-start;font-size:14px"><input type="checkbox" name="conf" checked style="margin-top:3px"> Envoyer la confirmation par mail à l'occupant (${esc(e.mail)})</label>`:'<p class="muted" style="margin:0">Pas de mail pour cet occupant : après l\'enregistrement, utilise « Confirmer par SMS » sur le téléphone.</p>'}
-   ${S.owner?`<p class="muted" style="margin:0">${esc(nomInt(e.intervenantId)||'L\'intervenant')} est prévenu sur son téléphone.</p>`:''}`,
+   ${S.owner?`<p class="muted" style="margin:0">${esc(nomInt(e.intervenantId)||'L\'intervenant')} est prévenu sur son téléphone.</p>`:(myTech()&&e.intervenantId!==myTech().id?`<p class="muted" style="margin:0">Cette fiche est au nom de ${esc(nomInt(e.intervenantId)||'quelqu\'un d\'autre')} : en fixant le RDV, elle passe à ton nom.</p>`:'')}`,
   async f=>{const d=v(f,'rdv');if(d&&!isIso(d))return 'Date invalide.';const conf=!!(f.elements.conf&&f.elements.conf.checked);
-    const ok=await majEnt(e,{rdv:d,rdvH:d?v(f,'rdvH'):'',absent:d?false:e.absent});if(!ok)return undefined;
+    const me=myTech();const ch={rdv:d,rdvH:d?v(f,'rdvH'):'',absent:d?false:e.absent};if(!S.owner&&me&&d&&e.intervenantId!==me.id)ch.intervenantId=me.id;
+    const ok=await majEnt(e,ch);if(!ok)return undefined;
     let msgT=d?'Rendez-vous noté.':'Rendez-vous retiré.';
     if(d&&conf&&window.__atlasDoc){try{const r=await window.__atlasDoc.confirmerRdv(e.id);if(r.envoye)msgT+=' Confirmation envoyée à '+r.mail+'.';}catch(x){msgT+=' Mail de confirmation non envoyé ('+(/hors ligne/.test(String(x&&x.message))?'pas de réseau':String(x&&x.message||'erreur'))+').';}}
     toast(msgT);openEnt(e.id);return true;},
@@ -2184,6 +2230,46 @@ async function pdfAttestation(D){
   return doc.output('blob');
 }
 
+/* ---------- PDF d'un rapport (intervention ou entretien), avec les photos ---------- */
+async function logoPret(){if(logoPdf)return logoPdf;try{const b=await fetch(BASE_URL+'logo-complet.png?v=3').then(r=>r.blob());logoPdf=await new Promise(ok=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result));fr.readAsDataURL(b);});ls.set('atlas-logo-pdf',logoPdf);}catch(x){}return logoPdf;}
+async function pdfRapport(o){
+  const J=await chargerScript(BASE_URL+'jspdf.umd.min.js','jspdf').catch(()=>{throw new Error('lib');});await logoPret();
+  const doc=new J.jsPDF({unit:'mm',format:'a4',compress:true});const X=14,W=182,BAS=282;let y=10;
+  const f=(st,sz)=>{doc.setFont('helvetica',st);doc.setFontSize(sz);};
+  const entete=()=>{if(logoPdf){try{doc.addImage(logoPdf,'PNG',X,10,38,12.6);}catch(x){}}f('bold',8.4);doc.text('ATLAS ÉNERGIE SARL',X+W,13,{align:'right'});f('normal',7);
+    ['16 rue de la Division Leclerc, 57445 Reding','Tél. 03 87 23 51 87  |  contact@atlas-energie.fr','SIRET 508 519 345 00013'].forEach((l,k)=>doc.text(l,X+W,16.5+k*3,{align:'right'}));
+    doc.setDrawColor(30,122,51);doc.setLineWidth(0.6);doc.line(X,26,X+W,26);doc.setLineWidth(0.2);doc.setDrawColor(90,90,90);y=32;};
+  const place=h=>{if(y+h>BAS){doc.addPage();entete();}};
+  entete();
+  f('bold',14);doc.text(o.titre,X,y+2);y+=6;if(o.sousTitre){f('normal',9);doc.setTextColor(86,103,92);doc.text(o.sousTitre,X,y+2);doc.setTextColor(0,0,0);y+=5;}y+=2;
+  f('normal',8.6);(o.infos||[]).filter(r=>r[1]).forEach(([l,v2])=>{const lines=doc.splitTextToSize(String(v2),W-42);place(lines.length*4+1.5);f('bold',8.6);doc.text(l,X,y+3);f('normal',8.6);doc.text(lines,X+42,y+3);y+=lines.length*4+1.5;});
+  y+=3;
+  for(const r of (o.rapports||[])){
+    place(16);doc.setFillColor(238,243,238);doc.rect(X,y,W,7,'F');f('bold',9.2);doc.text(r.titre,X+2,y+4.8);if(r.etiquette){f('bold',8.2);const c=r.etiquette==='Problème'?[197,59,51]:r.etiquette==='À signaler'?[184,110,12]:[30,122,51];doc.setTextColor(...c);doc.text(r.etiquette.toUpperCase(),X+W-2,y+4.8,{align:'right'});doc.setTextColor(0,0,0);}y+=9;
+    if(r.texte){f('normal',9);const lines=doc.splitTextToSize(r.texte,W);for(const l of lines){place(4.6);doc.text(l,X,y+3.4);y+=4.4;}y+=1.5;}
+    const ph=r.photos||[];
+    for(let k=0;k<ph.length;k+=2){const imgs=[];for(const id of ph.slice(k,k+2)){let d='';try{d=await window.__atlasDoc.photo(id);}catch(x){}if(d){try{const p=doc.getImageProperties(d);imgs.push({d,p});}catch(x){}}}
+      if(!imgs.length)continue;const cw=(W-6)/2;const hs=imgs.map(m=>Math.min(78,cw*m.p.height/m.p.width));const hm=Math.max(...hs);place(hm+3);
+      imgs.forEach((m,j)=>{const w2=Math.min(cw,hs[j]*m.p.width/m.p.height);try{doc.addImage(m.d,'JPEG',X+j*(cw+6)+(cw-w2)/2,y,w2,hs[j]);}catch(x){}});y+=hm+4;}
+    y+=3;}
+  if(!(o.rapports||[]).length){f('italic',9);doc.text('Aucun rapport.',X,y+3);}
+  const n=doc.getNumberOfPages();for(let k=1;k<=n;k++){doc.setPage(k);f('normal',7);doc.setTextColor(120,120,120);doc.text('Document créé le '+new Date().toLocaleDateString('fr-FR')+' avec Planning chantiers Atlas',X,291);doc.text('Page '+k+' / '+n,X+W,291,{align:'right'});doc.setTextColor(0,0,0);}
+  return doc.output('blob');
+}
+function telechargerPdf(blobPdf,nom){const u=URL.createObjectURL(blobPdf);const a=document.createElement('a');a.href=u;a.download=nom.replace(/[\\/:*?"<>|]+/g,'_');document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);}
+async function pdfEntretien(eid){const e=enById(eid);if(!e)return;const c=ctById(e.contratId)||{};const a=derniereAtt(e);toast('Création du PDF…',true);
+  try{const b=await pdfRapport({titre:'RAPPORT D\'ENTRETIEN',sousTitre:(c.nom||'')+(c.client?' · '+c.client:''),
+    infos:[['Occupant',e.nom],['Adresse',lieu(e)],['Téléphone',[e.tel,e.tel2].filter(Boolean).join(' / ')],['Chaudière',[chaudTxt(e),e.serie?'n° de série '+e.serie:''].filter(Boolean).join(' · ')],['Intervenant',nomInt(e.intervenantId)],['Rendez-vous',rdvTxt(e)],['Attestation',a?'N° '+(a.numero||'')+' du '+frDate(a.date)+(a.conclusion==='danger'?' · danger, appareil mis à l\'arrêt':a.conclusion==='anomalie'?' · anomalies constatées':' · bon état'):'pas encore faite']],
+    rapports:reDe(e.id).slice().reverse().map(r=>({titre:new Date(r.le).toLocaleDateString('fr-FR')+' à '+new Date(r.le).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})+' · '+(r.parNom||''),etiquette:r.statut==='Probleme'?'Problème':r.statut==='Signaler'?'À signaler':'RAS',texte:r.texte,photos:r.photos}))});
+    hideToast();telechargerPdf(b,'Rapport entretien '+(e.nom||'')+' '+S.today+'.pdf');}
+  catch(x){toast(x&&x.message==='lib'?'Le module PDF n\'a pas pu être chargé. Vérifie la connexion.':'Création du PDF impossible.');}}
+async function pdfIntervention(iid){const i=S.I.find(x=>x.id===iid);if(!i)return;const c=chOf(i)||{};toast('Création du PDF…',true);
+  try{const n=diff(i.debut,i.fin)+1;const b=await pdfRapport({titre:'RAPPORT D\'INTERVENTION',sousTitre:chName(i)+(i.chantierId?'':' · intervention ponctuelle'),
+    infos:[['Chantier / client',chName(i)],['Adresse',c.adresse],['Contact',c.contact],['Travaux',i.travaux],['Dates',n>1?'du '+fmtIso(i.debut)+' au '+fmtIso(i.fin)+' '+i.fin.slice(0,4):fmtIso(i.debut)+' '+i.debut.slice(0,4)],['Intervenants',who(i)],['Heures',i.heures?fmtH(i.heures):'']],
+    rapports:i.rapports.map(r=>{const t=teById(r.techId);return {titre:fmtIso(r.date)+' · '+(t?t.nom:'')+(r.heures?' · '+fmtH(r.heures):''),etiquette:r.statut==='Problème'?'Problème':r.statut==='Fait'?'Terminé':r.statut||'',texte:r.observation,photos:r.photos};})});
+    hideToast();telechargerPdf(b,'Rapport intervention '+chName(i)+' '+i.debut+'.pdf');}
+  catch(x){toast(x&&x.message==='lib'?'Le module PDF n\'a pas pu être chargé. Vérifie la connexion.':'Création du PDF impossible.');}}
+
 /* ---------- Fin de visite : PDF, partage, envoi (avec file d'attente sans réseau) ---------- */
 const ENV_KEY='atlas-envois';
 function envois(){try{const a=JSON.parse(localStorage.getItem(ENV_KEY)||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}}
@@ -2199,7 +2285,7 @@ async function terminerAtt(e,D,ov,fermer){
   const rec={entretienId:e.id,contratId:e.contratId,numero:D.numero,date:D.date,type:D.type,conclusion:D.conclusion,prochain:D.prochain,technicien:D.tech.nom,clientNom:D.cli.nom,
     mailOccupant:(D.mailOccupant||'').toLowerCase(),nok,coAmb:D.mes.coAmb||'',rendement:D.mes.rend||'',obs:String(D.obs||'').slice(0,400),
     par:S.uid||'',parNom:S.owner?'Bureau':(me?me.nom:''),le:new Date().toISOString(),nom,mime:'application/pdf',taille:blob.size};
-  const item={id,rec,pdf:await b64De(blob),roles:['occupant','client','st','bureau'].filter(k=>(D.rolesOff||[]).indexOf(k)<0),maj:{marque:D.ch.marque,modele:D.ch.modele,serie:D.ch.serie,annee:D.ch.annee,puissance:D.ch.puissance}};
+  const item={id,rec,techId:!S.owner&&me?me.id:'',pdf:await b64De(blob),roles:['occupant','client','st','bureau'].filter(k=>(D.rolesOff||[]).indexOf(k)<0),maj:{marque:D.ch.marque,modele:D.ch.modele,serie:D.ch.serie,annee:D.ch.annee,puissance:D.ch.puissance}};
   const l=envois();l.push(item);if(!envoisSet(l)){l.pop();item.pdf='';}
   D.fini=true;try{localStorage.setItem(brKey(e.id),JSON.stringify(D));}catch(x){}
   const url=URL.createObjectURL(blob);const file=new File([blob],nom,{type:'application/pdf'});
@@ -2221,7 +2307,7 @@ function traiterEnvois(){if(enCours)return enCours;enCours=(async()=>{const res=
     try{
       if(!it.fichier&&it.pdf){const r=await window.__atlasDoc.uploadPdf(blobDe(it.pdf),it.rec.nom);it.fichier=r.id;sauverIt(it);}
       if(!it.ecrit){const rec=Object.assign({},it.rec,{fichier:it.fichier||''});await S.db.doc('attestations/'+it.id).set(rec);it.ecrit=true;sauverIt(it);
-        const e=enById(it.rec.entretienId);if(e){const ch={absent:false,derniere:{date:it.rec.date,attId:it.id,conclusion:it.rec.conclusion}};if(it.rec.mailOccupant&&!e.mail)ch.mail=it.rec.mailOccupant;
+        const e=enById(it.rec.entretienId);if(e){const ch={absent:false,derniere:{date:it.rec.date,attId:it.id,conclusion:it.rec.conclusion}};if(it.techId&&e.intervenantId!==it.techId)ch.intervenantId=it.techId;if(it.rec.mailOccupant&&!e.mail)ch.mail=it.rec.mailOccupant;
           Object.keys(it.maj||{}).forEach(k=>{if(it.maj[k]&&!e[k])ch[k]=it.maj[k];});const o=Object.assign({},e,ch);delete o.id;try{await S.db.doc('entretiens/'+e.id).set(o);}catch(x){}}}
       let txt='Attestation enregistrée.';
       if(it.roles&&it.roles.length&&!it.envoye){const r=await window.__atlasDoc.envoyer(it.id,it.roles);it.envoye=true;sauverIt(it);
@@ -2258,7 +2344,7 @@ function apercuFin(){if(!S.apercu)return;S.apercu='';S.owner=true;setNotice('ape
 
 /* ---------- Événements ---------- */
 document.addEventListener('click',ev=>{
-  const t=ev.target.closest('[data-rdv-mail],[data-ent],[data-ent-f],[data-att-new],[data-ent-rdv],[data-ent-abs],[data-ent-edit],[data-ent-new],[data-ct-new],[data-ct-edit],[data-ent-import],[data-att-open],[data-att-send],[data-att-del],[data-apercu],[data-apercu-fin],[data-ent-export],[data-cachet]');
+  const t=ev.target.closest('[data-re-new],[data-re-edit],[data-re-pdf],[data-int-pdf],[data-rdv-mail],[data-ent],[data-ent-f],[data-att-new],[data-ent-rdv],[data-ent-abs],[data-ent-edit],[data-ent-new],[data-ct-new],[data-ct-edit],[data-ent-import],[data-att-open],[data-att-send],[data-att-del],[data-apercu],[data-apercu-fin],[data-ent-export],[data-cachet]');
   if(!t||t.closest('#attx'))return;
   if(t.hasAttribute('data-apercu-fin')){apercuFin();return;}
   if(t.dataset.entF){S.entF.f=t.dataset.entF;render();return;}
@@ -2271,6 +2357,10 @@ document.addEventListener('click',ev=>{
   if(t.dataset.attOpen){const a=S.at.find(x=>x.id===t.dataset.attOpen);if(a&&a.fichier&&window.__atlasDoc)window.__atlasDoc.ouvrir(a.fichier,a.nom,'application/pdf');
     else{const it=envois().find(x=>x.id===t.dataset.attOpen);if(it&&it.pdf){const u=URL.createObjectURL(blobDe(it.pdf));const l=document.createElement('a');l.href=u;l.download=it.rec.nom;document.body.appendChild(l);l.click();l.remove();}}return;}
   if(t.dataset.attSend){closeDrawer();envoiForm(t.dataset.attSend);return;}
+  if(t.dataset.reNew){const e=enById(t.dataset.reNew);if(e){closeDrawer();rapportEntForm(e,null);}return;}
+  if(t.dataset.reEdit){const r=S.re.find(x=>x.id===t.dataset.reEdit);const e=r&&enById(r.entretienId);if(e){closeDrawer();rapportEntForm(e,r);}return;}
+  if(t.dataset.rePdf){pdfEntretien(t.dataset.rePdf);return;}
+  if(t.dataset.intPdf){pdfIntervention(t.dataset.intPdf);return;}
   if(t.dataset.rdvMail){const id=t.dataset.rdvMail;t.disabled=true;toast('Envoi de la confirmation…',true);
     window.__atlasDoc.confirmerRdv(id).then(r=>{toast(r.envoye?'Confirmation envoyée à '+r.mail+'.':'Pas de mail pour cet occupant.');openEnt(id);}).catch(x=>{t.disabled=false;toast('Envoi impossible : '+(/hors ligne/.test(String(x&&x.message))?'pas de réseau.':String(x&&x.message||'erreur')));});return;}
   if(!S.owner||!S.db)return;
@@ -2418,6 +2508,7 @@ async function start(){
   sub('contrats',a=>{S.ct=a.filter(c=>str(c.nom));});
   sub('entretiens',a=>{S.en=a.map(e=>Object.assign({nom:'',adresse:'',cp:'',ville:'',tel:'',tel2:'',mail:'',energie:'',marque:'',modele:'',intervenantId:'',contratId:'',rdv:'',rdvH:''},e));});
   sub('attestations',a=>{S.at=a.filter(x=>str(x.entretienId));});
+  sub('rapportsEnt',a=>{S.re=a.filter(x=>str(x.entretienId)).map(x=>Object.assign({photos:[],texte:'',statut:'RAS'},x,{photos:Array.isArray(x.photos)?x.photos.filter(p=>typeof p==='string'&&/^[A-Za-z0-9_-]{8,64}$/.test(p)):[]}));});
   syncRapports();
 }
 function syncRapports(){
