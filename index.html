@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="c7b35e8093b8">
+<meta name="atlas-version" content="ac2a11c2a0ed">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -1823,15 +1823,15 @@ function drawEntretiens(){
 }
 function carteEnt(e,o){o=o||{};const x=etatEnt(e);const a=derniereAtt(e);
   return `<article class="card ent-card" data-q="${esc([e.num,e.nom,e.adresse,e.cp,e.ville,e.tel,e.marque,e.modele].join(' ').toLowerCase())}" style="--c:${x.c==='ok'?'var(--ok)':x.c==='bad'?'var(--bad)':x.c==='warn'?'var(--warn)':x.k==='rdv'?ENT_COL:'var(--line)'}">
-    ${o.titre?`<div class="when">Entretien chaudière${e.rdvH?' · '+esc(e.rdvH):''}</div>`:''}
+    ${o.titre?`<div class="when">${estPac(e)?'Entretien PAC / clim':'Entretien chaudière'}${e.rdvH?' · '+esc(e.rdvH):''}</div>`:''}
     <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><h3>${esc(e.nom||'Sans nom')}</h3>${tagEnt(e)}</div>
-    <div class="info"><div>${esc(lieu(e))}</div>${chaudTxt(e)?`<div><span>Chaudière :</span> ${esc(chaudTxt(e))}</div>`:''}${e.rdv&&!o.titre?`<div><span>RDV :</span> <b>${esc(rdvTxt(e))}</b></div>`:''}${o.own?`<div><span>Intervenant :</span> ${esc(nomInt(e.intervenantId))}</div>`:''}${e.notes?`<div><span>Accès :</span> ${esc(e.notes)}</div>`:''}${a&&a.attente?'<div class="muted">Attestation faite, envoi en attente de réseau</div>':''}</div>
+    <div class="info"><div>${esc(lieu(e))}</div>${chaudTxt(e)?`<div><span>${estPac(e)?'Équipement':'Chaudière'} :</span> ${esc(chaudTxt(e))}</div>`:''}${e.rdv&&!o.titre?`<div><span>RDV :</span> <b>${esc(rdvTxt(e))}</b></div>`:''}${o.own?`<div><span>Intervenant :</span> ${esc(nomInt(e.intervenantId))}</div>`:''}${e.notes?`<div><span>Accès :</span> ${esc(e.notes)}</div>`:''}${a&&a.attente?'<div class="muted">Attestation faite, envoi en attente de réseau</div>':''}</div>
     <div class="acts">${!a?`<button class="btn primary" type="button" data-att-new="${esc(e.id)}">Faire l'attestation</button>`:''}${e.tel?`<a class="btn" href="${esc(telHref(e.tel))}">Appeler</a>`:''}<button class="btn" type="button" data-ent="${esc(e.id)}">Fiche${e.rdv?'':' / RDV'}</button>${e.adresse?`<a class="btn" href="${esc(mapsUrl(e))}" target="_blank" rel="noopener">Itinéraire</a>`:''}</div></article>`;}
 /* Rendez-vous d'entretien dans les plannings */
 const ENT_COL='#c2410c';
 function entsJour(d,techId){return (S.owner?S.en:entsVus()).filter(e=>e.rdv===d&&(!techId||e.intervenantId===techId)).sort((a,b)=>String(a.rdvH||'').localeCompare(String(b.rdvH||'')));}
 function chipEnt(e,o){o=o||{};const k=etatEnt(e).k;const fini=k==='fait'||k==='anomalie'||k==='danger';
-  return `<button type="button" class="chip" data-ent="${esc(e.id)}" style="--c:${ENT_COL}">${o.q?`<span class="q">${esc(o.q)}</span>`:''}<span class="t">Entretien chaudière</span><span class="s">${esc(e.nom||'')}${e.ville?' · '+esc(e.ville):''}</span>${e.rdvH||fini?`<span class="m">${e.rdvH?`<span>${esc(e.rdvH)}</span>`:''}${fini?tagEnt(e):''}</span>`:''}</button>`;}
+  return `<button type="button" class="chip" data-ent="${esc(e.id)}" style="--c:${ENT_COL}">${o.q?`<span class="q">${esc(o.q)}</span>`:''}<span class="t">${estPac(e)?'Entretien PAC / clim':'Entretien chaudière'}</span><span class="s">${esc(e.nom||'')}${e.ville?' · '+esc(e.ville):''}</span>${e.rdvH||fini?`<span class="m">${e.rdvH?`<span>${esc(e.rdvH)}</span>`:''}${fini?tagEnt(e):''}</span>`:''}</button>`;}
 function filtrerEnt(){const q=S.entF.q.trim().toLowerCase();document.querySelectorAll('[data-q]').forEach(r=>{r.hidden=!!q&&r.dataset.q.indexOf(q)<0;});}
 function entMoiHtml(){
   const L=entsVus();if(!L.length)return '';
@@ -1852,7 +1852,7 @@ function openEnt(id){
     <dl class="kv"><dt>Adresse</dt><dd>${esc(lieu(e))||'Non précisée'}${e.adresse?`<br><a href="${esc(mapsUrl(e))}" target="_blank" rel="noopener">Ouvrir dans Google Maps</a>`:''}</dd>
      <dt>Téléphone</dt><dd>${tels.length?tels.map(t=>`<a href="${esc(telHref(t))}">${esc(t)}</a>`).join('<br>'):'Non précisé'}</dd>
      <dt>Mail</dt><dd>${e.mail?esc(e.mail):'<span class="muted">Non précisé</span>'}</dd>
-     ${e.qualite?`<dt>Occupant</dt><dd>${esc(e.qualite)}</dd>`:''}${e.emplacement?`<dt>Chaudière</dt><dd>${esc(e.emplacement)}</dd>`:''}
+     ${e.qualite?`<dt>Occupant</dt><dd>${esc(e.qualite)}</dd>`:''}${e.emplacement?`<dt>${estPac(e)?'Emplacement':'Chaudière'}</dt><dd>${esc(e.emplacement)}</dd>`:''}
      ${e.notes?`<dt>Accès, notes</dt><dd>${esc(e.notes)}</dd>`:''}
      <dt>Appareil</dt><dd>${esc(chaudTxt(e))||'Non précisé'}${e.techno?' · '+esc(e.techno):''}${e.serie?`<div class="muted">N° de série ${esc(e.serie)}</div>`:''}${e.annee||e.puissance?`<div class="muted">${e.annee?'installée en '+esc(e.annee):''}${e.annee&&e.puissance?' · ':''}${e.puissance?esc(e.puissance)+' kW':''}</div>`:''}</dd>
      ${own?`<dt>Intervenant</dt><dd>${esc(nomInt(e.intervenantId))||'Personne'}</dd>${c.client?`<dt>Client</dt><dd>${esc(c.client)}</dd>`:''}`:''}
