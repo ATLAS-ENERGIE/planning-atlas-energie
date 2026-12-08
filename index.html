@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="66207f5cfcf9">
+<meta name="atlas-version" content="f44e4e6f3a1e">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -863,6 +863,7 @@ window.__atlasDoc={
   langue:()=>LANG,
   versFr:async(texte,langue)=>{try{return (await rpc('versFrancais',texte,langue,token)).fr;}catch(e){throw new Error(clean(e));}},
   uploadAudio:async(blob,nom)=>{if(blob.size>10*1024*1024)throw new Error('too_large');const b64=await toB64(blob);try{const r=await rpc('uploadDoc',b64,nom,token);return Object.assign({nom},r);}catch(e){throw new Error(clean(e));}},
+  envoyerQuitus:async(id,mail)=>{try{const r=await rpc('envoyerQuitus',id,mail,token);sync(true);return r;}catch(e){throw new Error(clean(e));}},
   confirmerRdv:async id=>{try{const r=await rpc('confirmerRdv',id,token);try{await sync(true);}catch(x){}return r;}catch(e){throw new Error(clean(e));}},
   envoyer:async(id,roles)=>{try{const r=await rpc('envoyerAttestation',id,roles,token);sync(true);return r;}catch(e){throw new Error(clean(e));}},
   vu:id=>{rpc('marquerVu',id,token).then(()=>sync(true)).catch(()=>{});}
@@ -1025,6 +1026,7 @@ function views(){const v=[];const me=myTech();if(me)v.push(['moi','Mon planning'
 let raf=0;function render(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;draw();});}
 function apresDraw(){if(S.view==='chantiers'&&!S.chantier&&S.qch)filtrerChantiers();}
 function draw(){
+  try{noticeRetenue();}catch(x){}
   const vs=views();if(!vs.some(x=>x[0]===S.view))S.view=vs[0][0];
   const late=aFaire().length;
   const rem=S.owner?S.I.filter(i=>['apointer','probleme'].indexOf(etat(i))>=0).length:0;
@@ -1239,7 +1241,8 @@ function drawChantierPage(c){
    <dl class="kv">${c.adresse?`<dt>Adresse</dt><dd>${esc(c.adresse)} · <a href="${esc(maps)}" target="_blank" rel="noopener">Itinéraire</a></dd>`:''}${c.contact?`<dt>Contact</dt><dd>${esc(c.contact)}</dd>`:''}${c.debut||c.fin?`<dt>Période</dt><dd>${c.debut?fmtIso(c.debut):'?'} au ${c.fin?fmtIso(c.fin):'?'}</dd>`:''}${c.remarques?`<dt>Remarques</dt><dd>${esc(c.remarques)}</dd>`:''}</dl>
    <div class="stats"><div><b>${done}/${its.length}</b><span>interventions faites</span></div><div><b>${fmtH(tot)}</b><span>heures passées</span></div><div><b>${nbPh}</b><span>photos</span></div><div><b>${docs.length}</b><span>documents</span></div></div>
    <section class="pt"><div class="calnav"><button class="btn icon" type="button" data-calm="-1" aria-label="Mois précédent">‹</button><b>${MOISL2[mo]} ${y}</b><button class="btn icon" type="button" data-calm="1" aria-label="Mois suivant">›</button><button class="btn" type="button" data-calm="0">Ce mois-ci</button></div>${cal}</section>
-   <section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Documents</h3>${canDoc?`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-quitus="${esc(cid)}">Quitus de levée des réserves</button><button class="btn" type="button" data-doc-add="${esc(cid)}">+ Ajouter un document</button></div>`:''}</div>
+   ${reservesHtml(cid)}
+   <section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Documents</h3>${canDoc?`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-doc-add="${esc(cid)}">+ Ajouter un document</button></div>`:''}</div>
     ${docs.length?`<div class="docs">${docs.map(docHtml).join('')}</div>`:'<div class="muted">Aucun document pour l\'instant (attestation d\'entretien, quitus de levée de réserves, PV…).</div>'}</section>
    <section class="pt"><h3>Fil du chantier</h3>${rs.length?`<div class="rps">${rs.slice().reverse().map(r=>rapHtml(r,{travaux:travauxOf(r)})).join('')}</div>`:'<div class="muted">Pas encore de rapport sur ce chantier.</div>'}</section>
    ${lines?`<section class="pt"><h3>Heures par technicien</h3><table class="tbl"><tbody>${lines}</tbody></table></section>`:''}
@@ -1357,14 +1360,14 @@ function openChantier(cid){
   const travauxOf=r=>(S.I.find(i=>i.id===r.interventionId)||{}).travaux||'';
   const docs=S.docs.filter(d=>d.chantierId===cid&&!d.stId&&(!meST()||d.visibleST===true)).sort((a,b)=>String(b.le).localeCompare(String(a.le)));
   const canDoc=!!(S.db&&window.__atlasDoc&&(S.owner||myTech()));const stv=meST();
-  const docSec=`<section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Documents</h3>${canDoc?`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-quitus="${esc(cid)}">Quitus de levée des réserves</button><button class="btn" type="button" data-doc-add="${esc(cid)}">+ Ajouter un document</button></div>`:''}</div>
+  const docSec=`<section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Documents</h3>${canDoc?`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-doc-add="${esc(cid)}">+ Ajouter un document</button></div>`:''}</div>
     ${docs.length?`<div class="docs">${docs.map(docHtml).join('')}</div>`:'<div class="muted">Aucun document pour l\'instant (attestation d\'entretien, quitus de levée de réserves, PV…).</div>'}</section>`;
   showDrawer(GREY,c.nom,`${esc(c.client||'')}${c.statut?' · '+esc(c.statut):''}`,`
     ${stv?'':`<div class="stats"><div><b>${fmtH(tot)}</b><span>heures passées</span></div><div><b>${done}/${its.length}</b><span>interventions faites</span></div><div><b>${nbPh}</b><span>photos</span></div></div>`}
     <dl class="kv">${c.adresse?`<dt>Adresse</dt><dd>${esc(c.adresse)}<br><a href="${esc(maps)}" target="_blank" rel="noopener">Ouvrir dans Google Maps</a></dd>`:''}
      ${c.contact?`<dt>Contact</dt><dd>${esc(c.contact)}</dd>`:''}${c.debut||c.fin?`<dt>Période</dt><dd>${c.debut?fmtIso(c.debut):'?'} au ${c.fin?fmtIso(c.fin):'?'}</dd>`:''}${c.remarques?`<dt>Remarques</dt><dd>${esc(c.remarques)}</dd>`:''}</dl>
     ${S.owner?`<div class="row"><button class="btn" type="button" data-edit-ch="${esc(c.id)}">Modifier le chantier</button></div>`:''}
-    ${docSec}
+    ${reservesHtml(cid)}${docSec}
     ${lines&&!stv?`<section class="pt"><h3>Heures par technicien</h3><table class="tbl"><tbody>${lines}</tbody></table></section>`:''}
     ${next.length?`<section class="pt"><h3>Prochaines interventions</h3>${next.map(i=>`<button type="button" class="chip" data-inter="${esc(i.id)}" style="--c:${colorOf(i)}"><span class="t">${esc(i.travaux||'Intervention')}</span><span class="m"><span>${i.debut===i.fin?fmtIso(i.debut):fmtIso(i.debut)+' au '+fmtIso(i.fin)}</span>${tag(i)}</span><span class="s" style="color:var(--muted)">${esc(who(i))}</span></button>`).join('')}</section>`:''}
     <section class="pt"><h3>Fil du chantier</h3>${rs.length?`<div class="rps">${rs.slice().reverse().map(r=>rapHtml(r,{travaux:travauxOf(r)})).join('')}</div>`:'<div class="muted">Pas encore de rapport sur ce chantier.</div>'}</section>`);
@@ -1735,7 +1738,7 @@ async function pickMe(id){
 /*@ENTRETIENS-DEBUT*/
 /* ---------- Entretiens annuels : contrats, fiches chaudières, attestations ---------- */
 const BASE_URL='https://atlas-energie.github.io/planning-atlas-energie/';
-S.ct=[];S.en=[];S.at=[];S.re=[];S.entF={c:ls.get('atlas-ent-c'),f:'tous',q:''};S.apercu='';
+S.ct=[];S.en=[];S.at=[];S.re=[];S.rv=[];S.rc={};S.entF={c:ls.get('atlas-ent-c'),f:'tous',q:''};S.apercu='';
 const ctById=id=>S.ct.find(c=>c.id===id);
 const enById=id=>S.en.find(e=>e.id===id);
 const ENERGIES=['Gaz','Fioul','Autre'];
@@ -2413,12 +2416,121 @@ function envoiForm(aid){
     catch(x){const m=String(x&&x.message||x);return /quota/.test(m)?'Limite de mails du jour atteinte. Réessaie demain.':/hors ligne/.test(m)?'Pas de réseau.':'Envoi impossible : '+m;}},{submit:'Envoyer'});
 }
 
-/* ---------- Quitus de levée des réserves (chantiers), signé par le client sur le téléphone ---------- */
+/* ---------- Réception et réserves des chantiers, quitus de levée des réserves ---------- */
+const QUITUS='Quitus de levée de réserves';
+const RET=[['a_reclamer','À réclamer'],['demandee','Demandée au client'],['recuperee','Récupérée'],['sans','Pas de retenue (ou caution bancaire)']];
+const estChef=()=>{const me=myTech();return !!(me&&!isST(me)&&S.eq.some(e=>e.chef===me.id));};
+const gereReserves=()=>!!(S.db&&(S.owner||estChef()));
+const recOf=cid=>S.rc[cid]||{};
+const sansId=o=>{const x=Object.assign({},o||{});delete x.id;return x;};
+const finGpa=d=>{if(!isIso(d))return '';const x=parse(d);x.setFullYear(x.getFullYear()+1);return iso(x);};
+const MAIL_OK=m=>/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(m||''));
+const dLe=s=>{const d=s?new Date(s):null;return d&&!isNaN(d)?d.toLocaleDateString('fr-FR'):'';};
+function retTag(rc){const r=rc.retenue||{};const s=r.statut||'a_reclamer';const fin=finGpa(rc.date);
+  if(s==='recuperee')return `<b class="st ok">récupérée${r.le?' le '+esc(frDate(r.le)):''}</b>`;
+  if(s==='sans')return '<span class="muted">pas de retenue</span>';
+  if(s==='demandee')return `<b class="st warn">demandée${r.le?' le '+esc(frDate(r.le)):''}, pas encore récupérée</b>`;
+  return fin&&fin<=S.today?`<b class="st bad">à réclamer depuis le ${esc(frDate(fin))}</b>`:`<span class="muted">à réclamer à partir du ${esc(frDate(fin))}</span>`;}
+function rsvHtml(r,gere){const lev=r.statut==='levee';
+  const fig=(id,l)=>id?`<figure><button type="button" class="th" data-photo="${esc(id)}" aria-label="Voir la photo ${l.toLowerCase()}"><img src="${blob(id)}" alt="Photo ${l.toLowerCase()}" loading="lazy"></button><figcaption>${l}</figcaption></figure>`:'';
+  return `<div class="rsv${lev?' lev':''}"><div class="rsv-h"><b>N° ${esc(r.num||'')}</b><span class="rsv-t">${esc(r.texte)}${r.lieu?` <span class="muted">· ${esc(r.lieu)}</span>`:''}</span>${lev?'<b class="st ok">Levée</b>':'<b class="st warn">À lever</b>'}</div>
+   ${r.photo||r.photoApres?`<div class="rsv-p">${fig(r.photo,'Avant')}${fig(r.photoApres,'Après')}</div>`:''}
+   ${lev?`<div class="muted">Levée le ${esc(dLe(r.leveeLe))}${r.leveeParNom?' par '+esc(r.leveeParNom):''}${r.remarqueLevee?' · '+esc(r.remarqueLevee):''}</div>`:''}
+   <div class="row" style="gap:8px;flex-wrap:wrap">${!lev&&S.db&&(S.owner||myTech())?`<button class="btn" type="button" data-lever="${esc(r.id)}">Lever la réserve</button>`:''}${gere?`<button type="button" class="linkish" data-rsv-edit="${esc(r.id)}">Modifier</button>`:''}</div></div>`;}
+function reservesHtml(cid){
+  const rv=S.rv.filter(r=>r.chantierId===cid).sort((a,b)=>(Number(a.num)||0)-(Number(b.num)||0));
+  const st=meST(),gere=gereReserves(),rc=recOf(cid);
+  if(!gere&&!rv.length)return '';
+  const nOuv=rv.filter(r=>r.statut!=='levee').length;
+  const q=S.docs.filter(d=>d.chantierId===cid&&d.type===QUITUS).sort((a,b)=>String(b.le).localeCompare(String(a.le)))[0];
+  const env=q&&Array.isArray(q.envois)&&q.envois.length?q.envois[q.envois.length-1]:null;
+  let rec='';
+  if(!st){rec=rc.date?`Réception le <b>${esc(frDate(rc.date))}</b> · fin de la garantie de parfait achèvement le <b>${esc(frDate(finGpa(rc.date)))}</b>`:'Date de réception pas encore indiquée.';
+    if(gere)rec+=` <button type="button" class="linkish" data-rec="${esc(cid)}">${rc.date?'Modifier':'Indiquer la date'}</button>`;}
+  const ret=S.owner&&rc.date?`<p style="margin:0 0 8px">Retenue de garantie : ${retTag(rc)} <button type="button" class="linkish" data-rec="${esc(cid)}">Changer</button></p>`:'';
+  return `<section class="pt"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3>Réception et réserves</h3>
+    ${gere?`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-rsv-new="${esc(cid)}">+ Réserve</button><button class="btn" type="button" data-quitus="${esc(cid)}">Quitus de levée des réserves</button></div>`:''}</div>
+   ${rec?`<p class="muted" style="margin:0 0 8px">${rec}</p>`:''}${ret}
+   ${rv.length?`<p style="margin:0 0 8px">${rv.length} réserve${rv.length>1?'s':''} · ${rv.length-nOuv} levée${rv.length-nOuv>1?'s':''}${nOuv?` · <b class="st warn">${nOuv} à lever</b>`:' · <b class="st ok">toutes levées</b>'}</p><div class="rsvs">${rv.map(r=>rsvHtml(r,gere)).join('')}</div>`:'<div class="muted">Aucune réserve notée. Note-les le jour de la réception, avec une photo de chacune.</div>'}
+   ${q&&!st?`<p class="muted" style="margin:10px 0 0">Quitus signé le ${esc(dLe(q.le))}${env?' · envoyé à '+esc(env.a)+' le '+esc(dLe(env.le)):''}. Il est dans les documents.</p>`:''}</section>`;
+}
+async function photoUp(file,legende){
+  toast('Envoi de la photo…',true);const b=await compress(file,horodatage(file,legende));
+  try{if(!b)throw new Error('photo');return (await S.assets.upload(b,{type:'image/jpeg'})).id;}
+  catch(x){throw new Error(/hors ligne/.test(String(x&&(x.message||x.code)))?'Pas de réseau : réessaie quand tu as du réseau.':'Envoi de la photo impossible. Réessaie.');}
+  finally{hideToast();}
+}
+function unePhoto(f,sel,initial){let file=null,cur=initial||'';const box=f.querySelector(sel);
+  const paint=()=>{box.innerHTML=file?`<div class="ph"><span class="th"><img src="${URL.createObjectURL(file)}" alt="Nouvelle photo"><span class="rm" data-rm1 role="button" aria-label="Retirer">×</span></span></div>`:cur?`<div class="ph"><span class="th"><img src="${blob(cur)}" alt="Photo"><span class="rm" data-rm1 role="button" aria-label="Retirer">×</span></span></div>`:'';};
+  box.addEventListener('click',ev=>{if(ev.target.closest('[data-rm1]')){if(file)file=null;else cur='';paint();}});
+  const inp=box.parentNode.querySelector('input[type=file]');if(inp)inp.addEventListener('change',()=>{const x=(inp.files||[])[0];if(x)file=x;inp.value='';paint();});
+  paint();return {file:()=>file,cur:()=>cur};}
+function reserveForm(cid,r){
+  if(!gereReserves())return;const c=chById(cid);if(!c)return;const me=myTech();let ph=null;
+  modal(r?`Réserve N° ${r.num}`:'Nouvelle réserve',`<p style="margin:0"><b>${esc(c.nom)}</b></p>
+   <label class="fld" for="rv-t">Réserve (ce qui est à reprendre)<textarea id="rv-t" name="texte" maxlength="500" placeholder="Ex. Calorifuge manquant sur le départ chauffage">${esc(r?r.texte:'')}</textarea></label>
+   <label class="fld" for="rv-l">Où (pièce, logement, étage)<input type="text" id="rv-l" name="lieu" maxlength="120" value="${esc(r?r.lieu||'':'')}" placeholder="Ex. Chaufferie, logement 12"></label>
+   <div class="fld">Photo de la réserve (la date et l'heure sont inscrites dessus)<div id="rv-ph"></div>${S.assets?`<label class="btn" for="rv-f" style="justify-self:start">Prendre ou choisir une photo</label><input type="file" id="rv-f" accept="image/*" hidden>`:''}</div>`,
+  async f=>{const texte=v(f,'texte').slice(0,500);if(!texte)return 'Décris la réserve.';
+    let pid=ph.cur();if(ph.file()){try{pid=await photoUp(ph.file(),[c.nom,v(f,'lieu')].filter(Boolean).join(' · '));}catch(x){return x.message;}}
+    const num=r?r.num:S.rv.filter(x=>x.chantierId===cid).reduce((m,x)=>Math.max(m,Number(x.num)||0),0)+1;
+    const o=r?Object.assign(sansId(r),{texte,lieu:v(f,'lieu').slice(0,120),photo:pid}):{chantierId:cid,num,texte,lieu:v(f,'lieu').slice(0,120),photo:pid,le:new Date().toISOString(),par:S.uid||'',parNom:S.owner?'Bureau':(me?me.nom:''),statut:'ouverte'};
+    const ok=await write(r?coll('reserves').doc(r.id):coll('reserves').doc(),o);
+    if(ok){if(r&&r.photo&&r.photo!==pid&&S.assets)S.assets.delete(r.photo).catch(()=>{});toast(r?'Réserve modifiée.':'Réserve N° '+num+' notée.');}
+    return ok?true:undefined;},
+  {submit:r?'Enregistrer':'Noter la réserve',extra:r?`${r.statut==='levee'?'<button type="button" class="btn" id="rvRe">Remettre à lever</button>':''}<button type="button" class="btn danger" id="rvDel">Supprimer</button>`:'',onReady:f=>{
+    ph=unePhoto(f,'#rv-ph',r&&r.photo);
+    const re=f.querySelector('#rvRe');if(re)re.onclick=async()=>{const o=sansId(r);['leveeLe','leveePar','leveeParNom','photoApres','remarqueLevee'].forEach(k=>delete o[k]);o.statut='ouverte';if(await write(coll('reserves').doc(r.id),o)){closeModal();toast('Réserve N° '+r.num+' remise à lever.');}};
+    const d=f.querySelector('#rvDel');if(d)d.onclick=()=>confirmBox('Supprimer la réserve','Supprimer la réserve N° '+esc(r.num)+' et ses photos ?','Supprimer',async()=>{if(await write(coll('reserves').doc(r.id),null)){[r.photo,r.photoApres].forEach(id=>{if(id&&S.assets)S.assets.delete(id).catch(()=>{});});toast('Réserve supprimée.');}});}});
+}
+function leverForm(r){
+  const c=chById(r.chantierId);const me=myTech();if(!c||!S.db||(!S.owner&&!me))return;let ph=null;
+  modal(`Lever la réserve N° ${r.num}`,`<p style="margin:0"><b>${esc(r.texte)}</b>${r.lieu?`<br><span class="muted">${esc(r.lieu)}</span>`:''}</p>
+   ${r.photo?`<div class="fld">Photo avant${photosHtml([r.photo])}</div>`:''}
+   <div class="fld">Photo après travaux (la date et l'heure sont inscrites dessus)<div id="lv-ph"></div>${S.assets?`<label class="btn primary" for="lv-f" style="justify-self:start">Prendre la photo</label><input type="file" id="lv-f" accept="image/*" hidden>`:''}</div>
+   <label class="fld" for="lv-r">Remarque (facultatif)<textarea id="lv-r" name="rem" maxlength="500" placeholder="Ex. Calorifuge posé sur 3 m"></textarea></label>`,
+  async f=>{if(!ph.file()&&!S.owner)return 'Prends une photo après travaux : elle sert de preuve pour le quitus.';
+    let pid='';if(ph.file()){try{pid=await photoUp(ph.file(),[c.nom,r.lieu].filter(Boolean).join(' · '));}catch(x){return x.message;}}
+    const o=Object.assign(sansId(r),{statut:'levee',leveeLe:new Date().toISOString(),leveePar:S.uid||'',leveeParNom:S.owner?'Bureau':(me?me.nom:''),photoApres:pid||r.photoApres||'',remarqueLevee:v(f,'rem').slice(0,500)});
+    const ok=await write(coll('reserves').doc(r.id),o,'rap');if(ok)toast('Réserve N° '+r.num+' levée. Le bureau est prévenu.');return ok?true:undefined;},
+  {submit:'Valider : réserve levée',onReady:f=>{ph=unePhoto(f,'#lv-ph','');}});
+}
+function receptionForm(cid){
+  if(!gereReserves())return;const c=chById(cid);if(!c)return;const rc=recOf(cid);const ret=rc.retenue||{};const me=myTech();
+  modal('Réception du chantier',`<p style="margin:0"><b>${esc(c.nom)}</b></p>
+   <label class="fld" for="rc-d">Réception des travaux prononcée le (date du PV)<input type="date" id="rc-d" name="date" value="${esc(rc.date||'')}"></label>
+   <p class="muted" id="rc-fin" style="margin:0"></p>
+   ${S.owner?`<label class="fld" for="rc-r">Retenue de garantie<select id="rc-r" name="ret">${RET.map(([k,l])=>`<option value="${k}"${(ret.statut||'a_reclamer')===k?' selected':''}>${l}</option>`).join('')}</select></label>
+   <label class="fld" for="rc-n">Note (montant, date de la relance…)<input type="text" id="rc-n" name="note" maxlength="160" value="${esc(ret.note||'')}"></label>`:''}`,
+  async f=>{const d=v(f,'date');if(d&&!isIso(d))return 'Date invalide.';
+    const o=Object.assign(sansId(rc),{date:d,par:S.uid||'',parNom:S.owner?'Bureau':(me?me.nom:'')});
+    if(S.owner){const nv=v(f,'ret')||'a_reclamer';o.retenue={statut:nv,le:nv===(ret.statut||'a_reclamer')?(ret.le||''):S.today,note:v(f,'note').slice(0,160)};}
+    const ok=await write(coll('receptions').doc(cid),o);if(ok)toast('Réception enregistrée.');return ok?true:undefined;},
+  {submit:'Enregistrer',onReady:f=>{const i=f.querySelector('#rc-d'),p=f.querySelector('#rc-fin');const maj=()=>{p.textContent=isIso(i.value)?'Fin de la garantie de parfait achèvement (1 an) : '+frDate(finGpa(i.value))+'. La retenue de garantie (5 % au plus) est à réclamer à cette date.':'';};i.addEventListener('input',maj);maj();}});
+}
+function noticeRetenue(){
+  if(!S.owner||S.apercu){setNotice('retenue',null);return;}
+  const lim=iso(addDays(parse(S.today),30));
+  const l=Object.keys(S.rc).map(cid=>({cid,rc:S.rc[cid],c:chById(cid)})).filter(x=>x.c&&isIso(x.rc.date)&&finGpa(x.rc.date)<=lim&&['recuperee','sans'].indexOf((x.rc.retenue||{}).statut)<0).sort((a,b)=>a.rc.date.localeCompare(b.rc.date));
+  setNotice('retenue',l.length?`<b>Retenue de garantie à réclamer :</b> ${l.slice(0,3).map(x=>`<button type="button" class="linkish" data-ouvrir-ch="${esc(x.cid)}">${esc(x.c.nom)}</button> (fin de garantie le ${esc(frDate(finGpa(x.rc.date)))}${(x.rc.retenue||{}).statut==='demandee'?', déjà demandée':''})`).join(', ')}${l.length>3?` et ${l.length-3} autre${l.length>4?'s':''}`:''}.`:null);
+}
+
+/* Volet d'un chantier ouvert : on le redessine quand une réserve ou la réception change. */
+let drCh='';
+{const oc=openChantier;openChantier=function(cid){const r=oc(cid);drCh=$('#drawer').hidden?'':cid;return r;};
+ const cd=closeDrawer;closeDrawer=function(){drCh='';return cd();};}
+function majDrawerCh(){const d=$('#drawer');if(!drCh||d.hidden)return;const a=d.querySelector('.drawer');const sc=a?a.scrollTop:0;const f=document.activeElement;const dansModal=f&&f.closest&&f.closest('#modal');openChantier(drCh);const n=d.querySelector('.drawer');if(n)n.scrollTop=sc;if(dansModal&&f.isConnected)f.focus();}
+
+/* Quitus : signé sur le téléphone par Atlas (bureau ou chef d'équipe) et par le client */
 function quitusForm(cid){
-  const c=chById(cid);if(!c)return;closeDrawer();closeModal();const me=myTech();
+  const c=chById(cid);if(!c)return;if(!(S.owner||estChef())){toast('Le quitus est fait par le bureau ou un chef d\'équipe.');return;}
+  closeDrawer();closeModal();const me=myTech();const rc=recOf(cid);
+  const rv=S.rv.filter(r=>r.chantierId===cid).sort((a,b)=>(Number(a.num)||0)-(Number(b.num)||0));const lev=rv.filter(r=>r.statut==='levee'),ouv=rv.filter(r=>r.statut!=='levee');
+  const derniere=lev.reduce((m,r)=>{const d=r.leveeLe?iso(new Date(r.leveeLe)):'';return d>m?d:m;},'');
   let D=null;try{D=JSON.parse(localStorage.getItem('atlas-quitus-'+cid)||'null');}catch(x){}
-  if(!D||D.fini)D={chantier:c.nom||'',adresse:c.adresse||'',client:c.client||'',qualite:'Maître d\'ouvrage',reference:'',lot:'Chauffage, ventilation, climatisation, plomberie',dateReception:'',reserves:'',dateLevee:S.today,observations:'',faitA:'',le:S.today,
-    entNom:ls.get('atlas-tech-nom')||(S.owner?'':(me?(isST(me)?(me.contact||me.nom):[me.prenom,me.nomFamille].filter(Boolean).join(' ')||me.nom):'')),entSig:S.owner?'':ls.get('atlas-sig-tech'),cliNom:'',cliSig:''};
+  if(!D||D.fini)D={chantier:c.nom||'',adresse:c.adresse||'',client:c.client||'',qualite:'Maître d\'ouvrage',reference:'',lot:'Chauffage, ventilation, climatisation, plomberie',dateReception:rc.date||'',nonSel:[],reserves:'',dateLevee:derniere||S.today,observations:'',faitA:'',le:S.today,
+    clientMail:rc.clientMail||'',envoi:true,entNom:ls.get('atlas-tech-nom')||(S.owner?'':(me?[me.prenom,me.nomFamille].filter(Boolean).join(' ')||me.nom:'')),entSig:S.owner?'':ls.get('atlas-sig-tech'),cliNom:'',cliSig:''};
+  if(!Array.isArray(D.nonSel))D.nonSel=[];if(!D.dateReception&&rc.date)D.dateReception=rc.date;if(!D.clientMail&&rc.clientMail)D.clientMail=rc.clientMail;
   prechargerPdf();
   const ov=document.createElement('div');ov.id='attx';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label','Quitus de levée des réserves');document.body.appendChild(ov);document.documentElement.classList.add('attx-on');
   const garder=()=>{try{localStorage.setItem('atlas-quitus-'+cid,JSON.stringify(D));}catch(x){}};
@@ -2428,22 +2540,30 @@ function quitusForm(cid){
    <form class="ab" id="qf" novalidate>
     <div class="as"><h3>Chantier</h3><div class="g2">${T('chantier','Chantier')}${T('adresse','Adresse')}${T('client','Client / maître d\'ouvrage')}${T('qualite','Qualité du signataire',{ph:'Maître d\'ouvrage, syndic, gérant…'})}${T('reference','N° de devis / marché')}${T('lot','Lot')}</div>
      ${T('dateReception','Réception des travaux prononcée le (date du PV)',{type:'date'})}</div>
-    <div class="as"><h3>Réserves levées</h3><label class="fld">Une réserve par ligne<textarea name="reserves" rows="6" maxlength="3000" placeholder="Ex. Calorifuge manquant en chaufferie&#10;Fuite au raccord du radiateur ch. 2&#10;Étiquetage des vannes">${esc(D.reserves)}</textarea></label>
+    <div class="as"><h3>Réserves levées</h3>
+     ${lev.length?`<div class="qrs">${lev.map(r=>`<label><input type="checkbox" data-qsel="${esc(r.id)}"${D.nonSel.indexOf(r.id)>=0?'':' checked'}><span><b>N° ${esc(r.num)}</b> ${esc(r.texte)}${r.lieu?' · '+esc(r.lieu):''}<br><span class="muted">levée le ${esc(dLe(r.leveeLe))}${r.leveeParNom?' par '+esc(r.leveeParNom):''}${r.photo||r.photoApres?' · photos jointes au PDF':''}</span></span></label>`).join('')}</div>`:''}
+     ${ouv.length?`<p class="err" style="margin:8px 0">${ouv.length} réserve${ouv.length>1?'s':''} pas encore levée${ouv.length>1?'s':''} (N° ${ouv.map(r=>esc(r.num)).join(', ')}) : ${ouv.length>1?'elles ne figurent':'elle ne figure'} pas sur ce quitus.</p>`:''}
+     <label class="fld">${lev.length?'Autres réserves levées (facultatif, une par ligne)':'Une réserve par ligne'}<textarea name="reserves" rows="${lev.length?3:6}" maxlength="3000" placeholder="Ex. Calorifuge manquant en chaufferie&#10;Fuite au raccord du radiateur ch. 2">${esc(D.reserves)}</textarea></label>
      ${T('dateLevee','Réserves levées le',{type:'date'})}<label class="fld">Observations (facultatif)<textarea name="observations" rows="3" maxlength="1200">${esc(D.observations)}</textarea></label></div>
     <div class="as"><h3>Signatures</h3><div class="g2">${T('faitA','Fait à',{ph:'Ville'})}${T('le','Le',{type:'date'})}</div>
      <div class="sigw">${T('entNom','Pour Atlas Énergie : nom du signataire')}<canvas id="qs-e" aria-label="Signature pour l'entreprise"></canvas><div class="row" style="gap:8px"><button class="btn" type="button" data-q="eff-e">Effacer</button></div></div>
      <div class="sigw" style="margin-top:12px">${T('cliNom','Client : nom et prénom')}<p class="muted" style="margin:0">Le client signe ci-dessous, ce qui vaut « bon pour quitus ».</p><canvas id="qs-c" aria-label="Signature du client"></canvas><div class="row" style="gap:8px"><button class="btn" type="button" data-q="eff-c">Effacer</button></div></div></div>
+    <div class="as"><h3>Envoi au client</h3>${T('clientMail','Mail du client',{type:'email',ph:'client@exemple.fr'})}
+     <label class="qchk"><input type="checkbox" name="envoi"${D.envoi?' checked':''}> Envoyer le quitus signé au client par mail, avec le bureau en copie</label></div>
     <p class="err" id="q-err" role="alert"></p></form>
    <div class="af"><button class="btn primary big" type="button" data-q="valider">Valider et créer le PDF</button></div>`;
   const pE=sigPad(ov.querySelector('#qs-e'),D.entSig,()=>{D.entSig=pE.png();garder();});const pC=sigPad(ov.querySelector('#qs-c'),D.cliSig,()=>{D.cliSig=pC.png();garder();});
-  const lire=()=>{Array.from(ov.querySelector('#qf').elements).forEach(el=>{if(el.name)D[el.name]=el.value.trim();});};
-  ov.addEventListener('input',()=>{lire();garder();});
+  const lire=()=>{Array.from(ov.querySelector('#qf').elements).forEach(el=>{if(el.dataset&&el.dataset.qsel){const k=D.nonSel.indexOf(el.dataset.qsel);if(el.checked&&k>=0)D.nonSel.splice(k,1);if(!el.checked&&k<0)D.nonSel.push(el.dataset.qsel);return;}if(!el.name)return;D[el.name]=el.type==='checkbox'?el.checked:el.value.trim();});};
+  ov.addEventListener('input',()=>{lire();garder();});ov.addEventListener('change',()=>{lire();garder();});
   ov.addEventListener('click',async ev=>{const b=ev.target.closest('[data-q]');if(!b)return;const k=b.dataset.q;
     if(k==='fermer'){lire();garder();fermer();return;}
     if(k==='eff-e'){pE.clear();D.entSig='';garder();return;}
     if(k==='eff-c'){pC.clear();D.cliSig='';garder();return;}
-    if(k==='valider'){lire();const err=ov.querySelector('#q-err');const L=D.reserves.split('\n').map(x=>x.replace(/^[-•*\d.)\s]+/,'').trim()).filter(Boolean);
-      const pb=!D.chantier?'Indique le chantier.':!L.length?'Indique au moins une réserve levée.':!isIso(D.dateLevee)?'Indique la date de levée des réserves.':!D.client?'Indique le client ou maître d\'ouvrage.':!D.entNom||!D.entSig?'Nom et signature pour Atlas Énergie manquants.':!D.cliNom||!D.cliSig?'Nom et signature du client manquants.':'';
+    if(k==='valider'){lire();const err=ov.querySelector('#q-err');
+      const items=lev.filter(r=>D.nonSel.indexOf(r.id)<0);
+      const L=items.map(r=>({num:r.num,texte:r.texte+(r.lieu?' ('+r.lieu+')':''),le:r.leveeLe?iso(new Date(r.leveeLe)):'',photo:r.photo||'',photoApres:r.photoApres||''}))
+        .concat(D.reserves.split('\n').map(x=>x.replace(/^[-•*\d.)\s]+/,'').trim()).filter(Boolean).map(t=>({texte:t})));
+      const pb=!D.chantier?'Indique le chantier.':!L.length?'Indique au moins une réserve levée.':!isIso(D.dateLevee)?'Indique la date de levée des réserves.':!D.client?'Indique le client ou maître d\'ouvrage.':!D.entNom||!D.entSig?'Nom et signature pour Atlas Énergie manquants.':!D.cliNom||!D.cliSig?'Nom et signature du client manquants.':D.envoi&&!MAIL_OK(D.clientMail)?'Mail du client manquant ou incorrect (ou décoche l\'envoi par mail).':'';
       if(pb){err.textContent=pb;err.scrollIntoView({block:'center'});return;}
       b.disabled=true;b.textContent='Création du PDF…';
       let blobQ;try{blobQ=await pdfQuitus(D,L);}catch(x){b.disabled=false;b.textContent='Valider et créer le PDF';err.textContent=x&&x.message==='lib'?'Le module PDF n\'est pas chargé : ouvre le quitus une fois avec du réseau.':'Création du PDF impossible.';return;}
@@ -2452,42 +2572,66 @@ function quitusForm(cid){
       const nom=('Quitus levée des réserves '+D.chantier+' '+D.le).replace(/[\\/:*?"<>|]+/g,'_')+'.pdf';const url=URL.createObjectURL(blobQ);const file=new File([blobQ],nom,{type:'application/pdf'});
       ov.querySelector('.af').remove();
       ov.querySelector('.ab').outerHTML=`<div class="ab"><div class="as" style="text-align:center"><div class="okbig" aria-hidden="true">✓</div><h3 style="font-size:19px">Quitus signé</h3><p style="margin:0 0 4px"><b>${esc(D.chantier)}</b></p><p class="muted" id="q-etat" style="margin:0 0 12px">Enregistrement dans les documents du chantier…</p>
-        <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><button class="btn primary big" type="button" id="q-sh">Partager le PDF</button><a class="btn big" href="${url}" download="${esc(nom)}">Télécharger</a><button class="btn big" type="button" id="q-re" hidden>Réessayer l'enregistrement</button><button class="btn big" type="button" id="q-fin">Terminé</button></div></div></div>`;
+        <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><button class="btn primary big" type="button" id="q-sh">Partager le PDF</button><a class="btn big" href="${url}" download="${esc(nom)}">Télécharger</a><button class="btn big" type="button" id="q-re" hidden>Réessayer</button><button class="btn big" type="button" id="q-fin">Terminé</button></div></div></div>`;
       ov.querySelector('#q-sh').onclick=async()=>{try{if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file],title:nom});else{const a=document.createElement('a');a.href=url;a.download=nom;document.body.appendChild(a);a.click();a.remove();}}catch(x){}};
       ov.querySelector('#q-fin').onclick=()=>{URL.revokeObjectURL(url);fermer();};
-      const enregistrer=async()=>{const et=ov.querySelector('#q-etat'),re=ov.querySelector('#q-re');re.hidden=true;et.textContent='Enregistrement dans les documents du chantier…';
-        try{const r=await window.__atlasDoc.uploadPdf(blobQ,nom);
-          const o={chantierId:cid,type:'Quitus de levée de réserves',titre:'Quitus de levée des réserves du '+frDate(D.le),fichier:r.id,nom,mime:'application/pdf',taille:blobQ.size,le:new Date().toISOString(),par:S.uid||'',parNom:S.owner?'Bureau':(me?me.nom:''),visibleST:!S.owner&&isST(me)};
-          await S.db.doc('documents/'+coll('documents').doc().id).set(o);et.innerHTML='<b class="st ok">Enregistré</b> dans les documents du chantier. Le bureau le retrouve dans la page du chantier.';}
-        catch(x){et.textContent=/hors ligne/.test(String(x&&x.message))?'Pas de réseau : télécharge ou partage le PDF maintenant, puis réessaie l\'enregistrement quand tu as du réseau.':'Enregistrement impossible pour le moment. Réessaie.';re.hidden=false;}};
-      ov.querySelector('#q-re').onclick=enregistrer;enregistrer();}
+      let docId='';
+      const etape=async()=>{const et=ov.querySelector('#q-etat'),re=ov.querySelector('#q-re');re.hidden=true;
+        try{if(!docId){et.textContent='Enregistrement dans les documents du chantier…';const r=await window.__atlasDoc.uploadPdf(blobQ,nom);const id=coll('documents').doc().id;
+            const o={chantierId:cid,type:QUITUS,titre:'Quitus de levée des réserves du '+frDate(D.le),fichier:r.id,nom,mime:'application/pdf',taille:blobQ.size,le:new Date().toISOString(),par:S.uid||'',parNom:S.owner?'Bureau':(me?me.nom:''),visibleST:false};
+            await S.db.doc('documents/'+id).set(o);docId=id;
+            if(isIso(D.dateReception)&&D.dateReception!==rc.date)write(coll('receptions').doc(cid),Object.assign(sansId(recOf(cid)),{date:D.dateReception,par:S.uid||'',parNom:o.parNom}));}
+          let txt='<b class="st ok">Enregistré</b> dans les documents du chantier.';
+          if(D.envoi){et.innerHTML=txt+' Envoi au client…';const e=await window.__atlasDoc.envoyerQuitus(docId,D.clientMail);txt+=' Envoyé à '+esc(e.a)+(e.cc?', copie au bureau ('+esc(e.cc)+')':'')+'.';}
+          et.innerHTML=txt;}
+        catch(x){const m=String(x&&x.message||'');et.innerHTML=(docId?'<b class="st ok">Enregistré</b> dans les documents du chantier, mais le mail n\'est pas parti : ':'')+(/hors ligne/.test(m)?'pas de réseau. Télécharge ou partage le PDF maintenant, puis réessaie quand tu as du réseau.':m==='quota'?'limite de mails du jour atteinte, réessaie demain.':m==='mail'?'adresse mail incorrecte.':'réessaie dans un instant.');re.hidden=false;}};
+      ov.querySelector('#q-re').onclick=etape;etape();}
   });
 }
 async function pdfQuitus(D,L){
   const J=await chargerScript(BASE_URL+'jspdf.umd.min.js','jspdf').catch(()=>{throw new Error('lib');});await logoPret();
   const doc=new J.jsPDF({unit:'mm',format:'a4',compress:true});const X=14,W=182;let y=10;
   const f=(st,sz)=>{doc.setFont('helvetica',st);doc.setFontSize(sz);};
-  if(logoPdf){try{doc.addImage(logoPdf,'PNG',X,10,42,13.9);}catch(x){}}
-  f('bold',8.6);doc.text('ATLAS ÉNERGIE SARL',X+W,13,{align:'right'});f('normal',7);['16 rue de la Division Leclerc, 57445 Reding','Tél. 03 87 23 51 87  |  contact@atlas-energie.fr','www.atlasenergie57.com','SIRET 508 519 345 00013  |  APE 4322B'].forEach((l,k)=>doc.text(l,X+W,16.5+k*3,{align:'right'}));
-  y=36;f('bold',14);doc.text('QUITUS DE LEVÉE DES RÉSERVES',105,y,{align:'center'});y+=8;
+  const entete=()=>{if(logoPdf){try{doc.addImage(logoPdf,'PNG',X,10,42,13.9);}catch(x){}}
+    f('bold',8.6);doc.text('ATLAS ÉNERGIE SARL',X+W,13,{align:'right'});f('normal',7);['16 rue de la Division Leclerc, 57445 Reding','Tél. 03 87 23 51 87  |  contact@atlas-energie.fr','www.atlasenergie57.com','SIRET 508 519 345 00013  |  APE 4322B'].forEach((l,k)=>doc.text(l,X+W,16.5+k*3,{align:'right'}));};
+  entete();y=36;f('bold',14);doc.text('QUITUS DE LEVÉE DES RÉSERVES',105,y,{align:'center'});y+=8;
   doc.setLineWidth(0.2);doc.setDrawColor(90,90,90);
   const ligne=(l,v2)=>{const t=doc.splitTextToSize(String(v2||''),W-52);const h=Math.max(6,t.length*4+2.4);doc.setFillColor(242,242,242);doc.rect(X,y,48,h,'FD');doc.rect(X+48,y,W-48,h);f('bold',8.6);doc.text(l,X+2,y+4.2);f('normal',8.6);doc.text(t,X+50,y+4.2);y+=h;};
   ligne('Chantier',D.chantier);ligne('Adresse',D.adresse);ligne('Client / maître d\'ouvrage',D.client+(D.qualite?' ('+D.qualite+')':''));ligne('Entreprise','ATLAS ÉNERGIE SARL'+(D.lot?', lot '+D.lot:''));if(D.reference)ligne('N° de devis / marché',D.reference);ligne('Réception des travaux',isIso(D.dateReception)?'prononcée le '+frDate(D.dateReception):'');
   y+=6;f('normal',9.4);
-  const intro='Le maître d\'ouvrage soussigné atteste que les réserves formulées lors de la réception des travaux'+(isIso(D.dateReception)?' du '+frDate(D.dateReception):'')+', énumérées ci-dessous, ont été levées par l\'entreprise ATLAS ÉNERGIE SARL le '+frDate(D.dateLevee)+'. Il lui donne quitus de la levée de ces réserves.';
+  const intro='Le maître d\'ouvrage soussigné atteste que les réserves formulées lors de la réception des travaux'+(isIso(D.dateReception)?' du '+frDate(D.dateReception):'')+', énumérées ci-dessous, ont été levées par l\'entreprise ATLAS ÉNERGIE SARL'+(L.some(r=>r.le&&r.le!==D.dateLevee)?' (au plus tard le ':' le ')+frDate(D.dateLevee)+(L.some(r=>r.le&&r.le!==D.dateLevee)?')':'')+'. Il lui donne quitus de la levée de ces réserves.';
   const ti=doc.splitTextToSize(intro,W);doc.text(ti,X,y);y+=ti.length*4.6+4;
-  doc.setFillColor(217,217,217);doc.rect(X,y,W,6.5,'FD');f('bold',8.8);doc.text('N°',X+2,y+4.4);doc.text('Réserve',X+14,y+4.4);doc.text('État',X+W-24,y+4.4);y+=6.5;
-  L.forEach((r,k)=>{const t=doc.splitTextToSize(r,W-42);const h=Math.max(6.5,t.length*4.2+2.6);if(y+h>230){doc.addPage();y=16;}doc.rect(X,y,12,h);doc.rect(X+12,y,W-38,h);doc.rect(X+W-26,y,26,h);f('normal',8.8);doc.text(String(k+1),X+6,y+4.5,{align:'center'});doc.text(t,X+14,y+4.5);
-    doc.setDrawColor(30,122,51);doc.setLineWidth(0.6);doc.lines([[0.9,1],[1.8,-2.4]],X+W-23,y+3.6);doc.setLineWidth(0.2);doc.setDrawColor(90,90,90);f('bold',8.6);doc.setTextColor(30,122,51);doc.text('Levée',X+W-18.5,y+4.5);doc.setTextColor(0,0,0);y+=h;});
+  const tete=()=>{doc.setFillColor(217,217,217);doc.rect(X,y,W,6.5,'FD');f('bold',8.8);doc.text('N°',X+2,y+4.4);doc.text('Réserve',X+14,y+4.4);doc.text('État',X+W-24,y+4.4);y+=6.5;};tete();
+  let n=L.reduce((m,r)=>Math.max(m,Number(r.num)||0),0);
+  L.forEach(r=>{if(!r.num)r.num=++n;const t=doc.splitTextToSize(r.texte,W-42);const h=Math.max(r.le?9.5:6.5,t.length*4.2+2.6);if(y+h>270){doc.addPage();y=16;tete();}doc.rect(X,y,12,h);doc.rect(X+12,y,W-38,h);doc.rect(X+W-26,y,26,h);f('normal',8.8);doc.text(String(r.num),X+6,y+4.5,{align:'center'});doc.text(t,X+14,y+4.5);
+    doc.setDrawColor(30,122,51);doc.setLineWidth(0.6);doc.lines([[0.9,1],[1.8,-2.4]],X+W-23,y+3.6);doc.setLineWidth(0.2);doc.setDrawColor(90,90,90);f('bold',8.6);doc.setTextColor(30,122,51);doc.text('Levée',X+W-18.5,y+4.5);
+    if(r.le){f('normal',7.2);doc.text('le '+frDate(r.le),X+W-18.5,y+8);}doc.setTextColor(0,0,0);y+=h;});
   if(D.observations){y+=5;f('bold',9);doc.text('Observations',X,y);y+=4.2;f('normal',9);const to=doc.splitTextToSize(D.observations,W);doc.text(to,X,y);y+=to.length*4.3;}
+  const avecPh=L.filter(r=>r.photo||r.photoApres);
+  if(avecPh.length){y+=4;f('italic',8.4);doc.text('Photos avant et après travaux en annexe ('+avecPh.length+' réserve'+(avecPh.length>1?'s':'')+').',X,y);y+=2;}
   if(y>212){doc.addPage();y=16;}
   y+=8;f('normal',9.4);doc.text('Fait à '+(D.faitA||'..............................')+', le '+(isIso(D.le)?frDate(D.le):'...... / ...... / ............'),X,y);y+=5;
   const w2=(W-6)/2,hb=46;f('bold',8.6);doc.setFillColor(242,242,242);doc.rect(X,y,w2,7,'FD');doc.rect(X+w2+6,y,w2,7,'FD');doc.text('Pour l\'entreprise ATLAS ÉNERGIE',X+2,y+4.6);doc.text('Le client / maître d\'ouvrage',X+w2+8,y+4.6);y+=7;
   doc.rect(X,y,w2,hb);doc.rect(X+w2+6,y,w2,hb);f('normal',8.6);doc.text('Nom : '+D.entNom,X+2,y+5);doc.text('Nom : '+D.cliNom+(D.qualite?' ('+D.qualite+')':''),X+w2+8,y+5);f('italic',8.4);doc.text('Bon pour quitus',X+w2+8,y+9.6);
-  const sig=(d,x0,y0,mw,mh)=>{if(!d)return;try{const p=doc.getImageProperties(d);const k=Math.min(mw/p.width,mh/p.height);doc.addImage(d,'PNG',x0,y0,p.width*k,p.height*k);}catch(x){}};
-  sig(D.entSig,X+3,y+9,w2*0.55,hb-12);sig(D.cliSig,X+w2+9,y+12,w2-8,hb-15);
+  const img=(d,x0,y0,mw,mh,fmt)=>{if(!d)return 0;try{const p=doc.getImageProperties(d);const k=Math.min(mw/p.width,mh/p.height);doc.addImage(d,fmt||'PNG',x0,y0,p.width*k,p.height*k);return p.height*k;}catch(x){return 0;}};
+  img(D.entSig,X+3,y+9,w2*0.55,hb-12);img(D.cliSig,X+w2+9,y+12,w2-8,hb-15);
   const cach=S.reg&&S.reg.cachet;if(cach){try{const p=doc.getImageProperties(cach);const k=Math.min((w2*0.4)/p.width,(hb-10)/p.height);doc.addImage(cach,'JPEG',X+w2-p.width*k-2,y+hb-p.height*k-2,p.width*k,p.height*k);}catch(x){}}
   else{doc.setTextColor(30,122,51);f('bold',7);doc.text('ATLAS ÉNERGIE SARL',X+w2-2,y+hb-9,{align:'right'});f('normal',6.4);doc.text('57445 Reding · 03 87 23 51 87',X+w2-2,y+hb-5.8,{align:'right'});doc.text('SIRET 508 519 345 00013',X+w2-2,y+hb-2.8,{align:'right'});doc.setTextColor(0,0,0);}
+  // Annexe : photos avant / après de chaque réserve
+  if(avecPh.length){
+    const charge=async id=>{if(!id)return '';try{return await window.__atlasDoc.photo(id)||'';}catch(x){return '';}};
+    const fmt=d=>/^data:image\/png/.test(d)?'PNG':'JPEG';
+    doc.addPage();entete();y=36;f('bold',12);doc.text('Annexe : photos des réserves levées',105,y,{align:'center'});y+=7;
+    const pw=(W-6)/2,phh=62;
+    for(const r of avecPh){const av=await charge(r.photo),ap=await charge(r.photoApres);
+      const t=doc.splitTextToSize('N° '+r.num+'  '+r.texte,W);if(y+t.length*4.2+phh+10>285){doc.addPage();y=16;}
+      f('bold',9);doc.text(t,X,y+3);y+=t.length*4.2+2;
+      [[av,'Avant'],[ap,'Après'+(r.le?' (levée le '+frDate(r.le)+')':'')]].forEach(([d,l],k)=>{const x0=X+k*(pw+6);doc.setDrawColor(200,200,200);doc.rect(x0,y,pw,phh);
+        if(d){const p=(()=>{try{return doc.getImageProperties(d);}catch(x){return null;}})();if(p){const s2=Math.min((pw-2)/p.width,(phh-2)/p.height);const w=p.width*s2,h=p.height*s2;try{doc.addImage(d,fmt(d),x0+(pw-w)/2,y+(phh-h)/2,w,h);}catch(x){}}}
+        else{f('italic',8);doc.setTextColor(140,140,140);doc.text('Pas de photo',x0+pw/2,y+phh/2,{align:'center'});doc.setTextColor(0,0,0);}
+        f('normal',7.8);doc.text(l,x0,y+phh+4);});
+      doc.setDrawColor(90,90,90);y+=phh+9;}
+  }
   return doc.output('blob');
 }
 
@@ -2499,7 +2643,7 @@ function apercuFin(){if(!S.apercu)return;S.apercu='';S.owner=true;setNotice('ape
 
 /* ---------- Événements ---------- */
 document.addEventListener('click',ev=>{
-  const t=ev.target.closest('[data-quitus],[data-vocal],[data-re-new],[data-re-edit],[data-re-pdf],[data-int-pdf],[data-rdv-mail],[data-ent],[data-ent-f],[data-att-new],[data-ent-rdv],[data-ent-abs],[data-ent-edit],[data-ent-new],[data-ct-new],[data-ct-edit],[data-ent-import],[data-att-open],[data-att-send],[data-att-del],[data-apercu],[data-apercu-fin],[data-ent-export],[data-cachet]');
+  const t=ev.target.closest('[data-rsv-new],[data-rsv-edit],[data-lever],[data-rec],[data-ouvrir-ch],[data-quitus],[data-vocal],[data-re-new],[data-re-edit],[data-re-pdf],[data-int-pdf],[data-rdv-mail],[data-ent],[data-ent-f],[data-att-new],[data-ent-rdv],[data-ent-abs],[data-ent-edit],[data-ent-new],[data-ct-new],[data-ct-edit],[data-ent-import],[data-att-open],[data-att-send],[data-att-del],[data-apercu],[data-apercu-fin],[data-ent-export],[data-cachet]');
   if(!t||t.closest('#attx'))return;
   if(t.hasAttribute('data-apercu-fin')){apercuFin();return;}
   if(t.dataset.entF){S.entF.f=t.dataset.entF;render();return;}
@@ -2513,6 +2657,11 @@ document.addEventListener('click',ev=>{
     else{const it=envois().find(x=>x.id===t.dataset.attOpen);if(it&&it.pdf){const u=URL.createObjectURL(blobDe(it.pdf));const l=document.createElement('a');l.href=u;l.download=it.rec.nom;document.body.appendChild(l);l.click();l.remove();}}return;}
   if(t.dataset.attSend){closeDrawer();envoiForm(t.dataset.attSend);return;}
   if(t.dataset.quitus){quitusForm(t.dataset.quitus);return;}
+  if(t.dataset.rsvNew){reserveForm(t.dataset.rsvNew);return;}
+  if(t.dataset.rsvEdit){const r=S.rv.find(x=>x.id===t.dataset.rsvEdit);if(r)reserveForm(r.chantierId,r);return;}
+  if(t.dataset.lever){const r=S.rv.find(x=>x.id===t.dataset.lever);if(r)leverForm(r);return;}
+  if(t.dataset.rec){receptionForm(t.dataset.rec);return;}
+  if(t.dataset.ouvrirCh){ouvrirChantier(t.dataset.ouvrirCh);return;}
   if(t.dataset.vocal){const id=t.dataset.vocal;t.disabled=true;t.textContent='Chargement…';window.__atlasDoc.photo(id).then(u=>{if(!u){t.textContent='Message vocal indisponible';return;}const a=document.createElement('audio');a.controls=true;a.src=u;t.replaceWith(a);a.play().catch(()=>{});});return;}
   if(t.dataset.reNew){const e=enById(t.dataset.reNew);if(e){closeDrawer();rapportEntForm(e,null);}return;}
   if(t.dataset.reEdit){const r=S.re.find(x=>x.id===t.dataset.reEdit);const e=r&&enById(r.entretienId);if(e){closeDrawer();rapportEntForm(e,r);}return;}
@@ -2563,7 +2712,12 @@ html.attx-on,html.attx-on body{overflow:hidden}
 @media(max-width:430px){.opr{grid-template-columns:1fr}}
 .sigw{display:grid;gap:6px}.sigw canvas{width:100%;height:170px;border:1.5px dashed #9aa79c;border-radius:12px;background:#fff;touch-action:none}
 .voix{display:grid;gap:8px;padding:10px 12px;border:1px dashed #b9c6ba;border-radius:10px;background:var(--paper)}.voix select{font-size:15px;padding:8px;border-radius:8px;border:1px solid var(--line);max-width:100%}.voix audio,.vocal audio{width:100%;max-width:420px}
-details.orig{font-size:13px;color:var(--muted);margin:2px 0 6px}details.orig summary{cursor:pointer}
+details.orig{font-size:13px;color:var(--muted);margin:2px 0 6px}.rsvs{display:grid;gap:8px}.rsv{border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:8px;padding:10px 12px;display:grid;gap:6px;min-width:0}.rsv.lev{border-left-color:var(--ok)}
+.rsv-h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.rsv-t{flex:1;min-width:140px;overflow-wrap:anywhere}
+.rsv-p{display:flex;gap:10px;flex-wrap:wrap}.rsv-p figure{margin:0;display:grid;gap:2px;justify-items:center;font-size:12px;color:var(--muted)}
+.rsv-p .th{position:relative;display:block;width:84px;height:84px;border-radius:6px;overflow:hidden;background:var(--paper);border:1px solid var(--line);padding:0;cursor:pointer}.rsv-p .th img{width:100%;height:100%;object-fit:cover;display:block}
+.qrs{display:grid;gap:2px;margin-bottom:6px}.qrs label{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}.qrs input,.qchk input{width:22px;height:22px;flex:none;margin:1px 0 0}
+.qchk{display:flex;gap:10px;align-items:center;font-size:15px}details.orig summary{cursor:pointer}
 .alerte{margin:0;padding:10px 12px;border-radius:10px;background:#fdecea;color:#8a1f17;font-weight:700}
 .btn.big{min-height:48px;padding:10px 18px;font-size:16px}
 .okbig{width:64px;height:64px;border-radius:50%;background:#1e7a33;color:#fff;font:800 36px/64px var(--f-display);margin:6px auto 4px}
@@ -2667,6 +2821,8 @@ async function start(){
   sub('contrats',a=>{S.ct=a.filter(c=>str(c.nom));});
   sub('entretiens',a=>{S.en=a.map(e=>Object.assign({nom:'',adresse:'',cp:'',ville:'',tel:'',tel2:'',mail:'',energie:'',marque:'',modele:'',intervenantId:'',contratId:'',rdv:'',rdvH:''},e));});
   sub('attestations',a=>{S.at=a.filter(x=>str(x.entretienId));});
+  sub('reserves',a=>{S.rv=a.filter(x=>str(x.chantierId)&&str(x.texte));majDrawerCh();});
+  sub('receptions',a=>{const m={};a.forEach(x=>{m[x.id]=x;});S.rc=m;majDrawerCh();});
   sub('rapportsEnt',a=>{S.re=a.filter(x=>str(x.entretienId)).map(x=>Object.assign({photos:[],texte:'',statut:'RAS'},x,{photos:Array.isArray(x.photos)?x.photos.filter(p=>typeof p==='string'&&/^[A-Za-z0-9_-]{8,64}$/.test(p)):[]}));});
   syncRapports();
 }
