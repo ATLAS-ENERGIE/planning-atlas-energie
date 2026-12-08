@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="b63aa26575b8">
+<meta name="atlas-version" content="c7b35e8093b8">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -1026,7 +1026,7 @@ function views(){const v=[];const me=myTech();if(me)v.push(['moi','Mon planning'
 let raf=0;function render(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;draw();});}
 function apresDraw(){if(S.view==='chantiers'&&!S.chantier&&S.qch)filtrerChantiers();}
 function draw(){
-  try{noticeRetenue();}catch(x){}
+  try{noticeRetenue();barTel();apercuAuto();}catch(x){}
   const vs=views();if(!vs.some(x=>x[0]===S.view))S.view=vs[0][0];
   const late=aFaire().length;
   const rem=S.owner?S.I.filter(i=>['apointer','probleme'].indexOf(etat(i))>=0).length:0;
@@ -1158,7 +1158,7 @@ function card(i){
     ${i.travaux?`<div class="tr">${esc(i.travaux)}</div>`:''}
     <div class="info">${c.adresse?`<div><span>Adresse :</span> ${esc(c.adresse)}</div>`:''}${c.contact?`<div><span>Contact :</span> ${esc(c.contact)}</div>`:''}${others.length?`<div><span>Avec :</span> ${esc(others.map(t=>t.nom+(t.tel?' ('+t.tel+')':'')).join(', '))}</div>`:''}${stTxt?`<div><span>Sous-traitant :</span> ${esc(stTxt)}</div>`:''}${h?`<div><span>Mes heures ici :</span> <b>${fmtH(h)}</b> (${mr.length} rapport${mr.length>1?'s':''})</div>`:''}</div>
     ${i.consignes?`<p class="cons">${esc(i.consignes)}</p>`:''}
-    <div class="acts">${canRap?`<button class="btn primary" type="button" ${dToday?`data-edit-rap="${esc(dToday.key)}"`:`data-new-rap="${esc(i.id)}"`}>${dToday?'Modifier mon rapport du jour':'Faire mon rapport'}</button>`:''}<button class="btn" type="button" data-inter="${esc(i.id)}">Détails${i.rapports.length?` (${i.rapports.length})`:''}</button>${maps?`<a class="btn" href="${esc(maps)}" target="_blank" rel="noopener">Itinéraire</a>`:''}${nRsv?`<button class="btn" type="button" data-chantier="${esc(i.chantierId)}" data-vers-rsv>Réserves à lever (${nRsv})</button>`:''}${nDocs?`<button class="btn" type="button" data-chantier="${esc(i.chantierId)}">Documents (${nDocs})</button>`:''}</div>
+    <div class="acts">${canRap?`<button class="btn primary" type="button" ${dToday?`data-edit-rap="${esc(dToday.key)}"`:`data-new-rap="${esc(i.id)}"`}>${dToday?'Modifier mon rapport du jour':'Faire mon rapport'}</button>`:''}<button class="btn" type="button" data-inter="${esc(i.id)}">Détails${i.rapports.length?` (${i.rapports.length})`:''}</button>${maps?`<a class="btn" href="${esc(maps)}" target="_blank" rel="noopener">Itinéraire</a>`:''}${S.db&&estInstallClim(i)?`<button class="btn" type="button" data-dt-mes="${esc(i.id)}">Mise en service</button>`:''}${nRsv?`<button class="btn" type="button" data-chantier="${esc(i.chantierId)}" data-vers-rsv>Réserves à lever (${nRsv})</button>`:''}${nDocs?`<button class="btn" type="button" data-chantier="${esc(i.chantierId)}">Documents (${nDocs})</button>`:''}</div>
   </article>`;
 }
 function drawMoi(){
@@ -1243,7 +1243,7 @@ function drawChantierPage(c){
    <div class="stats"><div><b>${done}/${its.length}</b><span>interventions faites</span></div><div><b>${fmtH(tot)}</b><span>heures passées</span></div><div><b>${nbPh}</b><span>photos</span></div><div><b>${docs.length}</b><span>documents</span></div></div>
    <section class="pt"><div class="calnav"><button class="btn icon" type="button" data-calm="-1" aria-label="Mois précédent">‹</button><b>${MOISL2[mo]} ${y}</b><button class="btn icon" type="button" data-calm="1" aria-label="Mois suivant">›</button><button class="btn" type="button" data-calm="0">Ce mois-ci</button></div>${cal}</section>
    ${reservesHtml(cid)}
-   <section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Documents</h3>${canDoc?`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-doc-add="${esc(cid)}">+ Ajouter un document</button></div>`:''}</div>
+   <section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Documents</h3>${canDoc?`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-dt-choix="${esc(cid)}">+ Document technique</button><button class="btn" type="button" data-doc-add="${esc(cid)}">+ Ajouter un document</button></div>`:''}</div>
     ${docs.length?`<div class="docs">${docs.map(docHtml).join('')}</div>`:'<div class="muted">Aucun document pour l\'instant (attestation d\'entretien, quitus de levée de réserves, PV…).</div>'}</section>
    <section class="pt"><h3>Fil du chantier</h3>${rs.length?`<div class="rps">${rs.slice().reverse().map(r=>rapHtml(r,{travaux:travauxOf(r)})).join('')}</div>`:'<div class="muted">Pas encore de rapport sur ce chantier.</div>'}</section>
    ${lines?`<section class="pt"><h3>Heures par technicien</h3><table class="tbl"><tbody>${lines}</tbody></table></section>`:''}
@@ -1335,6 +1335,7 @@ function openDrawer(id){
      ${c.contact?`<dt>Contact</dt><dd>${esc(c.contact)}</dd>`:''}
      ${!i.chantierId?'<dt>Type</dt><dd>Intervention ponctuelle (sans chantier)</dd>':`<dt>Chantier</dt><dd><button type="button" class="linkish" data-chantier="${esc(i.chantierId)}">${meST()?'Voir le chantier et ses documents':'Voir le fil, les heures, les réserves et les documents du chantier'}</button></dd>`}${(()=>{const n=i.chantierId?S.rv.filter(r=>r.chantierId===i.chantierId&&r.statut!=='levee').length:0;return n?`<dt>Réserves</dt><dd><button type="button" class="linkish" data-chantier="${esc(i.chantierId)}" data-vers-rsv>${n} réserve${n>1?'s':''} à lever</button></dd>`:'';})()}</dl>
     ${i.consignes?`<p class="notes">${esc(i.consignes)}</p>`:''}
+    ${S.db?`<section class="pt"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3>Documents techniques</h3><button class="btn" type="button" data-dt-int="${esc(i.id)}">+ Document technique</button></div>${dtListe(d=>d.interventionId===i.id)||'<div class="muted">Mise en service, fiche fluides (Cerfa 15497*04), contrat Cerfa 15498, entretien PAC.</div>'}</section>`:''}
     <section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Rapports</h3>${i.heures?`<span class="hrs">${fmtH(i.heures)} au total</span>`:''}</div>
      ${canAdd?`<button class="btn primary" type="button" data-new-rap="${esc(i.id)}">${S.owner?'+ Ajouter un rapport':'+ Faire mon rapport'}</button>`:''}
      ${rs.length?`<div class="rps">${rs.map(r=>rapHtml(r)).join('')}</div>`:'<div class="muted">Aucun rapport pour l\'instant.</div>'}
@@ -1361,7 +1362,7 @@ function openChantier(cid){
   const travauxOf=r=>(S.I.find(i=>i.id===r.interventionId)||{}).travaux||'';
   const docs=S.docs.filter(d=>d.chantierId===cid&&!d.stId&&(!meST()||d.visibleST===true)).sort((a,b)=>String(b.le).localeCompare(String(a.le)));
   const canDoc=!!(S.db&&window.__atlasDoc&&(S.owner||myTech()));const stv=meST();
-  const docSec=`<section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Documents</h3>${canDoc?`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-doc-add="${esc(cid)}">+ Ajouter un document</button></div>`:''}</div>
+  const docSec=`<section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Documents</h3>${canDoc?`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-dt-choix="${esc(cid)}">+ Document technique</button><button class="btn" type="button" data-doc-add="${esc(cid)}">+ Ajouter un document</button></div>`:''}</div>
     ${docs.length?`<div class="docs">${docs.map(docHtml).join('')}</div>`:'<div class="muted">Aucun document pour l\'instant (attestation d\'entretien, quitus de levée de réserves, PV…).</div>'}</section>`;
   showDrawer(GREY,c.nom,`${esc(c.client||'')}${c.statut?' · '+esc(c.statut):''}`,`
     ${stv?'':`<div class="stats"><div><b>${fmtH(tot)}</b><span>heures passées</span></div><div><b>${done}/${its.length}</b><span>interventions faites</span></div><div><b>${nbPh}</b><span>photos</span></div></div>`}
@@ -1742,7 +1743,7 @@ const BASE_URL='https://atlas-energie.github.io/planning-atlas-energie/';
 S.ct=[];S.en=[];S.at=[];S.re=[];S.rv=[];S.rc={};S.entF={c:ls.get('atlas-ent-c'),f:'tous',q:''};S.apercu='';
 const ctById=id=>S.ct.find(c=>c.id===id);
 const enById=id=>S.en.find(e=>e.id===id);
-const ENERGIES=['Gaz','Fioul','Autre'];
+const ENERGIES=['Gaz','Fioul','PAC / Clim','Autre'];
 const QUALITES=['Propriétaire','Locataire','Syndic / Gestionnaire'];
 const pad3=n=>String(n||0).padStart(3,'0');
 const frDate=s=>isIso(s)?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4):'';
@@ -2017,7 +2018,7 @@ const IMP=[['num','N° / lot',/^(n°|no|num|numéro|numero|lot|logement|réf|ref
   ['techno','Technologie',/techno|condens/i],['marque','Marque',/marque|fabricant/i],['modele','Modèle',/mod[èe]le|r[ée]f[ée]rence app/i],['serie','N° de série',/s[ée]rie/i],['annee','Année',/ann[ée]e|pose|mise en service/i],['puissance','Puissance (kW)',/puissance|kw/i],['notes','Remarques / accès',/remarque|observ|comment|note|acc[èe]s|code/i]];
 function chargerScript(src,glob){return window[glob]?Promise.resolve(window[glob]):new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=()=>window[glob]?ok(window[glob]):ko(new Error('lib'));s.onerror=()=>ko(new Error('hors ligne'));document.head.appendChild(s);});}
 function normTel(t){let d=String(t||'').replace(/[^\d+]/g,'');if(/^\+33/.test(d))d='0'+d.slice(3);if(/^33\d{9}$/.test(d))d='0'+d.slice(2);if(/^[1-9]\d{8}$/.test(d))d='0'+d;return /^0\d{9}$/.test(d)?d.replace(/(\d{2})(?=\d)/g,'$1 ').trim():String(t||'').trim();}
-function normEnergie(s){s=String(s||'');return /fioul|fuel|mazout/i.test(s)?'Fioul':/gaz|propane|condens|naturel/i.test(s)?'Gaz':s?'Autre':'';}
+function normEnergie(s){s=String(s||'');return /fioul|fuel|mazout/i.test(s)?'Fioul':/pac\b|pompe|clim|thermodyn|split/i.test(s)?'PAC / Clim':/gaz|propane|condens|naturel/i.test(s)?'Gaz':s?'Autre':'';}
 function importForm(cid){
   const c=ctById(cid);if(!c)return;
   modal('Importer la liste Excel',`<p style="margin:0">Contrat <b>${esc(c.nom)}</b>. Choisis ton fichier Excel (.xlsx, .xls) ou CSV : une ligne par chaudière, avec les titres des colonnes en haut.</p>
@@ -2074,14 +2075,18 @@ function cachetForm(){
   modal('Réglages des attestations',`<label class="fld" for="cc-m">Mail du bureau (reçoit une copie de chaque attestation)<input type="email" id="cc-m" name="mailBureau" maxlength="120" value="${esc((S.reg&&S.reg.mailBureau)||'contact@atlas-energie.fr')}" autocapitalize="off" spellcheck="false"></label>
    <p style="margin:0"><b>Cachet de l'entreprise</b> : photo ou scan du cachet (PNG ou JPG), ajouté sur chaque attestation. Sans cachet, les coordonnées de l'entreprise sont écrites dans la case.</p>
    ${S.reg&&S.reg.cachet?`<img src="${esc(S.reg.cachet)}" alt="Cachet actuel" style="max-width:220px;max-height:110px;border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff">`:''}
-   <div class="fld"><label class="btn" for="cc-f" style="justify-self:start">Choisir l'image</label><input type="file" id="cc-f" accept="image/*" hidden><span class="muted" id="cc-fn"></span></div>`,
+   <div class="fld"><label class="btn" for="cc-f" style="justify-self:start">Choisir l'image</label><input type="file" id="cc-f" accept="image/*" hidden><span class="muted" id="cc-fn"></span></div>
+   <p style="margin:0"><b>Fluides frigorigènes</b> : repris sur les fiches d'intervention (Cerfa 15497*04) et les contrats de mise en service (Cerfa 15498).</p>
+   <label class="fld" for="cc-ac">N° d'attestation de capacité<input type="text" id="cc-ac" name="attCapacite" maxlength="60" value="${esc(regV('attCapacite'))}"></label>
+   <div class="two"><label class="fld" for="cc-de">Détecteur de fuite (n° de série ou repère)<input type="text" id="cc-de" name="detecteur" maxlength="60" value="${esc(regV('detecteur'))}"></label><label class="fld" for="cc-dl">Détecteur contrôlé le<input type="date" id="cc-dl" name="detecteurLe" value="${esc(regV('detecteurLe'))}"></label></div>`,
   async f=>{const mb=v(f,'mailBureau').toLowerCase();if(mb&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mb))return 'Mail du bureau invalide.';
-    const file=f.querySelector('#cc-f').files[0];if(!file)return (await write(coll('reglages').doc('general'),Object.assign({},S.reg,{mailBureau:mb}),'plan'))?true:undefined;
+    const plus={mailBureau:mb,attCapacite:v(f,'attCapacite'),detecteur:v(f,'detecteur'),detecteurLe:v(f,'detecteurLe')};
+    const file=f.querySelector('#cc-f').files[0];if(!file)return (await write(coll('reglages').doc('general'),Object.assign({},S.reg,plus),'plan'))?true:undefined;
     const url=URL.createObjectURL(file);try{const im=await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=url;});
       const k=Math.min(1,360/Math.max(im.naturalWidth,im.naturalHeight));const cv=document.createElement('canvas');cv.width=Math.round(im.naturalWidth*k);cv.height=Math.round(im.naturalHeight*k);
       const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(im,0,0,cv.width,cv.height);
       const d=cv.toDataURL('image/jpeg',0.85);if(d.length>40000)return 'Image trop lourde. Recadre-la au plus près du cachet.';
-      return (await write(coll('reglages').doc('general'),Object.assign({},S.reg,{cachet:d,mailBureau:mb}),'plan'))?true:undefined;}
+      return (await write(coll('reglages').doc('general'),Object.assign({},S.reg,plus,{cachet:d}),'plan'))?true:undefined;}
     catch(e){return 'Image illisible.';}finally{URL.revokeObjectURL(url);}},
   {submit:'Enregistrer',onReady:f=>{const i=f.querySelector('#cc-f');i.onchange=()=>{f.querySelector('#cc-fn').textContent=i.files[0]?i.files[0].name:'';};}});
 }
@@ -2107,7 +2112,7 @@ function nouvelleAtt(e){
 function getP(o,p){return p.split('.').reduce((x,k)=>x==null?undefined:x[k],o);}
 function setP(o,p,val){const k=p.split('.');let x=o;for(let i=0;i<k.length-1;i++){if(typeof x[k[i]]!=='object'||x[k[i]]===null)x[k[i]]={};x=x[k[i]];}x[k[k.length-1]]=val;}
 function attForm(eid){
-  const e=enById(eid);if(!e)return;closeDrawer();closeModal();
+  const e=enById(eid);if(!e)return;if(estPac(e)){dtForm('pac',{eid});return;}closeDrawer();closeModal();
   let D=null;try{D=JSON.parse(localStorage.getItem(brKey(eid))||'null');}catch(x){}
   if(!D||D.fini)D=nouvelleAtt(e);
   const ov=document.createElement('div');ov.id='attx';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label','Attestation d\'entretien');
@@ -2639,6 +2644,242 @@ async function pdfQuitus(D,L){
   return doc.output('blob');
 }
 
+/* ---------- Vue téléphone sur ordinateur (pour montrer l'appli sans téléphone) ---------- */
+const VUE_TEL=new URLSearchParams(location.search).get('vue')==='tel';
+let apercuAutoFait=false;
+function barTel(){
+  if(VUE_TEL||window.top!==window)return;
+  const bar=document.getElementById('atlas-bar');if(!bar||bar.querySelector('#ab-tel'))return;
+  if(!S.owner&&!S.apercu)return;if(!matchMedia('(min-width: 900px)').matches)return;
+  const b=document.createElement('button');b.type='button';b.id='ab-tel';b.title='Vue téléphone';b.setAttribute('aria-label','Vue téléphone');
+  b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg><span class="lb">Vue téléphone</span>';
+  const s=bar.querySelector('#ab-s');bar.insertBefore(b,s||null);b.onclick=()=>vueTel(S.apercu||'');
+}
+function apercuAuto(){
+  if(!VUE_TEL||apercuAutoFait)return;const id=new URLSearchParams(location.search).get('apercu');
+  if(!id){apercuAutoFait=true;return;}if(!S.owner||!teById(id))return;apercuAutoFait=true;setTimeout(()=>apercuDebut(id),0);
+}
+function vueTel(id){
+  document.querySelectorAll('#vtel').forEach(x=>x.remove());
+  const qui=[['','Bureau']].concat(S.te.filter(t=>!isST(t)).map(t=>[t.id,t.nom+(S.eq.some(e=>e.chef===t.id)?' (chef)':'')]),S.te.filter(isST).map(t=>[t.id,t.nom+' (sous-traitant)']));
+  const ov=document.createElement('div');ov.id='vtel';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label','Vue téléphone');
+  ov.innerHTML=`<div class="vt-side"><b>Vue téléphone</b><label class="fld">Voir l'appli de<select id="vt-q">${qui.map(([k,l])=>`<option value="${esc(k)}"${k===id?' selected':''}>${esc(l)}</option>`).join('')}</select></label>
+    <p class="muted">C'est l'appli réelle, affichée comme sur un téléphone. Ce que tu y fais est enregistré pour de vrai.</p><button class="btn" type="button" id="vt-r">Recharger</button><button class="btn primary" type="button" id="vt-x">Fermer</button></div>
+   <div class="vt-ph"><iframe id="vt-f" title="Appli en vue téléphone"></iframe></div>`;
+  document.body.appendChild(ov);document.documentElement.classList.add('attx-on');
+  const fr=ov.querySelector('#vt-f'),sel=ov.querySelector('#vt-q');
+  const charge=()=>{fr.src=location.pathname+'?vue=tel'+(sel.value?'&apercu='+encodeURIComponent(sel.value):'')+'&t='+Date.now();};
+  const ajuste=()=>{const ph=ov.querySelector('.vt-ph');const k=Math.min(1,(innerHeight-40)/(844+28));ph.style.transform='scale('+k+')';};
+  sel.onchange=charge;ov.querySelector('#vt-r').onclick=charge;ov.querySelector('#vt-x').onclick=()=>{ov.remove();document.documentElement.classList.remove('attx-on');removeEventListener('resize',ajuste);};
+  addEventListener('resize',ajuste);ajuste();charge();
+}
+
+/* ---------- Documents techniques : PAC, climatisation, fluides frigorigènes ---------- */
+const DT_TYPES={pac:'Attestation d\'entretien PAC',cerfa:'Fiche d\'intervention fluides (Cerfa 15497*04)',mes:'Attestation de mise en service',c15498:'Contrat de mise en service (Cerfa 15498)'};
+const PAC_OPS=[['Tous les systèmes',['Relevé des températures des unités intérieure et extérieure, bon fonctionnement','Inversion de cycle (si elle existe)','Enclenchement des appoints','Mesure des tensions électriques statiques et dynamiques']],
+ ['Systèmes aérothermiques',['Échangeur de l\'unité extérieure vérifié, nettoyé si besoin','Unité intérieure et filtre nettoyés et décrassés']],
+ ['Distribution par boucle d\'eau',['Contrôle de l\'embouage','Purge des bulles d\'air (si purgeur accessible)','Contrôle de la pression','Vérification des circulateurs','Filtre vérifié, nettoyé si besoin','Pression de gonflage des vases d\'expansion, recharge si besoin','Isolation des réseaux hors volume chauffé (collectif ou tertiaire)']],
+ ['Distribution par air',['État des gaines accessibles','Unité intérieure et filtre vérifiés, nettoyés (désinfection si besoin)','Fonctionnement du ventilateur']],
+ ['Système de pilotage',['Présence d\'une régulation automatique, d\'une commande et d\'une programmation (confort, réduit, hors gel, arrêt) et d\'une régulation de la production','Bon fonctionnement : température de départ, sondes, robinets thermostatiques, programmation horaire, cohérence selon les modes']]];
+const PAC_CONSEILS=['Système thermodynamique et fluide frigorigène','Régulation et contrôle de la température (intérêt d\'une régulation automatique)','Réseau de distribution : désembouage, rééquilibrage, isolation','Adéquation entre émetteurs et générateur','Optimisation des apports solaires et des apports internes','Remplacement de composants ou du système à envisager'];
+const MES_OPS=[['Contrôles et essais',['Fixations et supports des unités','Raccordements frigorifiques contrôlés (dudgeons, brasures)','Test d\'étanchéité à l\'azote','Tirage au vide','Évacuation des condensats testée (essai à l\'eau)','Raccordements électriques et protection au tableau','Essai en mode froid','Essai en mode chaud (si réversible)','Télécommande et régulation programmées','Circuit hydraulique : remplissage, purge, pression (PAC air/eau)']]];
+const ATLAS_ID={nom:'ATLAS ÉNERGIE SARL',adr:'16 rue de la Division Leclerc, 57445 Reding',siret:'508 519 345 00013',tel:'03 87 23 51 87'};
+const regV=k=>(S.reg&&S.reg[k])||'';
+const plus2ans=d=>{const x=parse(isIso(d)?d:S.today);x.setFullYear(x.getFullYear()+2);return iso(x);};
+// Spécifications : [chemin, libellé, type, options]. Types : t texte, tel, mail, d date, n nombre, r choix, c cases, x texte long, ok liste de contrôles, p paragraphe.
+const DT={
+ pac:{titre:'ATTESTATION D\'ENTRETIEN',sous:'SYSTÈME THERMODYNAMIQUE DE 4 À 70 kW (POMPE À CHALEUR, CLIMATISATION)',ref:'Articles R. 224-44 à R. 224-44-5 du Code de l\'environnement et arrêté du 24 juillet 2020',
+  sig:[['tech','L\'intervenant (nom et signature)'],['cli','Le commanditaire']],sigCli:true,
+  mentions:'Attestation remise au commanditaire dans les 15 jours suivant la visite (art. R. 224-44-4), sous forme dématérialisée. Une attestation par système entretenu. Copie conservée 2 ans par l\'intervenant.',
+  sec:[['1. Commanditaire et installation',[['cli.nom','Nom du commanditaire','t'],['cli.tel','Téléphone','tel'],['cli.adresse','Adresse du commanditaire','t'],['ins.adresse','Adresse de l\'installation','t'],['ins.local','Local où se trouve le système','t']]],
+   ['2. Identification du système',[['sys.type','Type de système','r',['PAC air/eau','PAC air/air','PAC eau/eau ou sol/eau','Climatisation','Autre']],['sys.marque','Marque','t'],['sys.modele','Modèle','t'],['sys.energie','Énergie','t'],['sys.serie','N° de série','t'],['sys.mes','Date de mise en service','d'],['sys.puissance','Puissance (kW)','n'],['sys.fluide','Fluide frigorigène (ex. R-32)','t'],['sys.charge','Charge en fluide (kg)','n'],['sys.dernier','Dernier entretien (si connu)','d']]],
+   ['3. Points contrôlés (annexe 1 de l\'arrêté)',[['ops','','ok',PAC_OPS]]],
+   ['4. Contrôle d\'étanchéité (article 2 de l\'arrêté)',[['etan.voyant','Voyant de fluide frigorigène','r',['Sans bulles','Présence de bulles','Pas de voyant']],['etan.bp','Pression à l\'entrée du compresseur (bar)','n'],['etan.hp','Pression à la sortie du compresseur (bar)','n'],['etan.cerfa','','c',['Manipulation de fluide : fiche d\'intervention Cerfa 15497*04 établie']]]],
+   ['5. Mesures',[['mes.tInt','Température unité intérieure (°C)','n'],['mes.tExt','Température unité extérieure (°C)','n'],['mes.tDep','Température de départ d\'eau (°C)','n'],['mes.tRet','Température de retour d\'eau (°C)','n'],['mes.uStat','Tension statique (V)','n'],['mes.uDyn','Tension dynamique (V)','n'],['mes.app','Appareils de mesure (marque et référence)','x']]],
+   ['6. Défauts constatés et actions correctives',[['conclusion','Conclusion','r',['Bon fonctionnement','Anomalies, travaux à prévoir','Mise à l\'arrêt']],['defauts','Défauts et actions correctives','x']]],
+   ['7. Conseils (annexe 2 de l\'arrêté)',[['conseils','','c',PAC_CONSEILS],['conseilsTxt','Précisions','x']]],
+   ['8. Visite',[['date','Date de la visite','d'],['prochain','Prochain entretien avant le','d']]]],
+  req:[['cli.nom','le nom du commanditaire'],['ins.adresse','l\'adresse de l\'installation'],['sys.marque','la marque du système'],['date','la date de la visite']],okReq:'ops'},
+ cerfa:{titre:'FICHE D\'INTERVENTION',sous:'OPÉRATIONS NÉCESSITANT UNE MANIPULATION DE FLUIDES FRIGORIGÈNES',ref:'Contenu du formulaire Cerfa n° 15497*04, article R. 543-82 du Code de l\'environnement',
+  sig:[['tech','L\'opérateur (nom et signature)'],['cli','Le détenteur (nom et signature)']],sigCli:false,
+  mentions:'Fiche conservée 5 ans par le détenteur et par l\'opérateur, format électronique admis. Le détenteur ne signe pas pour moins de 3 kg de HCFC ou moins de 5 t éq. CO2 de HFC/PFC.',
+  sec:[['[1] Opérateur',[['op.nom','Raison sociale','t'],['op.siret','N° SIRET','t'],['op.capacite','N° d\'attestation de capacité','t'],['tech.aptitude','Technicien : attestation d\'aptitude (catégorie, n°)','t']]],
+   ['[2] Détenteur',[['cli.nom','Nom ou raison sociale','t'],['cli.adresse','Adresse','t'],['cli.siret','N° SIRET (sinon nom et prénom)','t']]],
+   ['[3] Équipement concerné',[['eq.ident','Marque, référence constructeur, repère','t'],['eq.fluide','Dénomination du fluide (ex. R-32)','t'],['eq.charge','Charge totale (kg)','n'],['eq.teq','Tonnage équivalent CO2 (t éq. CO2)','n'],['eq.aide','','p','PRP du fluide × charge en kg / 1000 (voir la plaque signalétique).']]],
+   ['[4] Nature de l\'intervention',[['nature','Nature','r',['Assemblage','Mise en service','Modification','Maintenance','Contrôle d\'étanchéité périodique','Contrôle d\'étanchéité non périodique','Démantèlement','Autre']],['natureAutre','Si autre, préciser','t']]],
+   ['[5] à [9] Détection et contrôle d\'étanchéité',[['det.id','Détecteur manuel de fuite (n° de série ou repère)','t'],['det.le','Détecteur contrôlé le','d'],['det.perm','Système permanent de détection des fuites','r',['Oui','Non']],['det.freq','Périodicité du contrôle d\'étanchéité','r',['24 mois','12 mois','6 mois','3 mois','Non soumis']]]],
+   ['[10] Fuites constatées',[['fuite.oui','Fuite constatée','r',['Oui','Non']],['fuite.loc','Localisation','t'],['fuite.rep','Réparation','r',['Réalisée','À faire']]]],
+   ['[11] Manipulation du fluide frigorigène (kg)',[['q.A','A : fluide vierge chargé','n'],['q.Anom','Si changement de fluide, nom du nouveau fluide','t'],['q.B','B : fluide recyclé chargé','n'],['q.C','C : fluide régénéré chargé','n'],['q.D','D : fluide récupéré pour traitement','n'],['q.bsff','N° de bordereau BSFF (Trackdéchets), si connu','t'],['q.E','E : fluide récupéré conservé pour réutilisation','n'],['q.cont','Contenant(s) de récupération (identifiant)','t']]],
+   ['[12] [13] Déchets de fluide (si l\'intervention en produit)',[['dech.un','Code UN et dénomination ADR/RID','t'],['dech.dest','Installation de destination (nom et adresse)','t']]],
+   ['[14] Observations',[['obs','Observations','x'],['date','Date de l\'intervention','d']]]],
+  req:[['cli.nom','le détenteur'],['eq.ident','l\'équipement'],['eq.fluide','le fluide'],['eq.charge','la charge totale'],['nature','la nature de l\'intervention'],['date','la date']]},
+ mes:{titre:'ATTESTATION DE MISE EN SERVICE',sous:'INSTALLATION DE CLIMATISATION OU DE POMPE À CHALEUR',ref:'',
+  sig:[['tech','Le technicien (nom et signature)'],['cli','Le client : installation reçue en bon état de fonctionnement']],sigCli:true,
+  mentions:'Entretien obligatoire au moins tous les 2 ans pour les systèmes de 4 à 70 kW (décret n° 2020-912 du 28 juillet 2020).',
+  sec:[['1. Client et lieu d\'installation',[['cli.nom','Client','t'],['cli.tel','Téléphone','tel'],['cli.adresse','Adresse de l\'installation','t']]],
+   ['2. Équipement installé',[['eq.type','Type','r',['Climatisation (split, multisplit)','Climatisation gainable','PAC air/eau','PAC air/air','Autre']],['eq.marque','Marque','t'],['eq.puissance','Puissance (kW)','n'],['eq.ue','Unité extérieure : modèle et n° de série','t'],['eq.ui','Unité(s) intérieure(s) : modèles et n° de série','x'],['eq.fluide','Fluide frigorigène','t'],['eq.chargeU','Charge usine (kg)','n'],['eq.chargeC','Complément de charge (kg)','n'],['eq.liaisons','Longueur des liaisons frigorifiques (m)','n']]],
+   ['3. Contrôles et essais',[['ops','','ok',MES_OPS],['m.vide','Vide atteint (mbar)','n'],['m.videMin','Durée du tirage au vide (min)','n'],['m.azote','Pression d\'essai azote (bar)','n'],['m.tFroid','Température de soufflage en froid (°C)','n'],['m.tChaud','Température de soufflage en chaud (°C)','n'],['m.cerfa','','c',['Fiche d\'intervention Cerfa 15497*04 établie (mise en service, complément de charge)']]]],
+   ['4. Remise au client',[['remise','','c',['Explications sur l\'utilisation','Notices remises','Conseils d\'entretien (au moins tous les 2 ans)','Garantie constructeur enregistrée']],['obs','Observations','x'],['date','Date de mise en service','d']]]],
+  req:[['cli.nom','le client'],['cli.adresse','l\'adresse'],['eq.marque','la marque'],['date','la date']],okReq:'ops'},
+ c15498:{titre:'CONTRAT D\'ASSEMBLAGE ET DE MISE EN SERVICE',sous:'D\'UN ÉQUIPEMENT PRÉCHARGÉ CONTENANT DES FLUIDES FRIGORIGÈNES',ref:'Contenu du formulaire Cerfa n° 15498, article R. 543-84 du Code de l\'environnement',
+  sig:[['cli','L\'acquéreur de l\'équipement'],['tech','L\'opérateur (installateur)']],sigCli:true,
+  mentions:'L\'acquéreur remet ce contrat signé au distributeur de l\'équipement : sans lui, l\'équipement préchargé ne peut pas lui être cédé.',
+  sec:[['Acquéreur de l\'équipement',[['cli.nom','Nom ou raison sociale','t'],['cli.tel','Téléphone','tel'],['cli.adresse','Adresse','t']]],
+   ['Équipement',[['eq.type','Type d\'équipement','r',['Climatiseur','Pompe à chaleur']],['eq.fluide','Fluide frigorigène et catégorie (ex. HFC, R-32)','t'],['eq.marque','Marque et modèle','t'],['eq.dist','Distributeur qui vend l\'équipement','t'],['eq.lieu','Lieu d\'installation','t'],['eq.date','Date prévue de mise en service','d']]],
+   ['Opérateur',[['op.nom','Raison sociale','t'],['op.siret','N° SIRET','t'],['op.capacite','N° d\'attestation de capacité','t']]],
+   ['Engagement des parties',[['eng','','p','L\'acquéreur s\'engage à faire réaliser l\'assemblage et la mise en service de l\'équipement par l\'opérateur ci-dessus, titulaire d\'une attestation de capacité. L\'opérateur s\'engage à réaliser ces opérations dans le respect du Code de l\'environnement.'],['date','Fait le','d'],['faitA','À','t']]]],
+  req:[['cli.nom','l\'acquéreur'],['eq.type','le type d\'équipement'],['eq.fluide','le fluide'],['date','la date']]}};
+function dtInit(kind,ctx){
+  const me=myTech();const c=ctx.cid?chById(ctx.cid):null;const it=ctx.iid?(S.it.find(x=>x.id===ctx.iid)||null):null;const lieu=it&&!it.chantierId?it:null;
+  const nomCli=c?(c.client||c.nom):lieu?lieu.lieuNom:'',adr=c?c.adresse:lieu?lieu.adresse:'';
+  const D={date:S.today,cli:{nom:nomCli||'',adresse:adr||'',tel:'',siret:''},ins:{adresse:adr||'',local:''},op:{nom:ATLAS_ID.nom,siret:ATLAS_ID.siret,capacite:regV('attCapacite')},
+    det:{id:regV('detecteur'),le:regV('detecteurLe')},tech:{nom:ls.get('atlas-tech-nom')||(S.owner?'':(me?(isST(me)?(me.contact||me.nom):[me.prenom,me.nomFamille].filter(Boolean).join(' ')||me.nom):'')),sig:S.owner?'':ls.get('atlas-sig-tech'),aptitude:ls.get('atlas-tech-apt')||''},
+    cliSig:'',mail:'',envoi:true,ops:{},sys:{energie:'Électricité'}};
+  if(kind==='pac'){D.prochain=plus2ans(S.today);D.conseils=[];}
+  if(ctx.eid){const e=enById(ctx.eid)||{};const ct=ctById(e.contratId)||{};
+    D.numero=numeroAtt(e);D.cli={nom:e.nom||'',adresse:[e.adresse,[e.cp,e.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),tel:e.tel||''};D.ins={adresse:D.cli.adresse,local:e.emplacement||''};
+    D.sys=Object.assign(D.sys,{type:/air.?air/i.test(e.techno||'')?'PAC air/air':/clim/i.test(e.techno||'')?'Climatisation':'PAC air/eau',marque:e.marque||'',modele:e.modele||'',serie:e.serie||'',puissance:e.puissance||'',mes:'',fluide:''});D.mail=e.mail||'';D.devis=ct.reference||'';}
+  return D;
+}
+function dtKey(kind,ctx){return 'atlas-dt-'+kind+'-'+(ctx.eid||ctx.iid||ctx.cid||'x');}
+function dtForm(kind,ctx){
+  const SP=DT[kind];if(!SP)return;closeDrawer();closeModal();
+  let D=null;try{D=JSON.parse(localStorage.getItem(dtKey(kind,ctx))||'null');}catch(x){}
+  if(!D||D.fini)D=dtInit(kind,ctx);
+  if(!D.op.capacite)D.op.capacite=regV('attCapacite');if(D.det&&!D.det.id)D.det.id=regV('detecteur');if(D.det&&!D.det.le)D.det.le=regV('detecteurLe');
+  prechargerPdf();
+  const ov=document.createElement('div');ov.id='attx';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label',DT_TYPES[kind]);document.body.appendChild(ov);document.documentElement.classList.add('attx-on');
+  const garder=()=>{try{localStorage.setItem(dtKey(kind,ctx),JSON.stringify(D));}catch(x){}};
+  const fermer=()=>{ov.remove();document.documentElement.classList.remove('attx-on');render();};
+  const champ=([p,l,t,o])=>{const val=getP(D,p);
+    if(t==='p')return `<p class="muted" style="margin:0">${esc(o)}</p>`;
+    if(t==='x')return `<label class="fld">${esc(l)}<textarea name="${p}" rows="3" maxlength="1500">${esc(val||'')}</textarea></label>`;
+    if(t==='r')return `<div class="fld">${esc(l)}<div class="seg">${o.map(x=>`<label><input type="radio" name="${p}" value="${esc(x)}" ${val===x?'checked':''}><span>${esc(x)}</span></label>`).join('')}</div></div>`;
+    if(t==='c'){const a=Array.isArray(val)?val:[];return `<div class="fld">${l?esc(l):''}<div class="chk">${o.map((x,k)=>`<label><input type="checkbox" data-multi="${p}" value="${k}" ${a.indexOf(k)>=0?'checked':''}> ${esc(x)}</label>`).join('')}</div></div>`;}
+    if(t==='ok')return o.map(([g,items],gi)=>`<div class="fld"><b style="color:var(--ink)">${esc(g)}</b>${items.map((x,k)=>{const n=p+'.'+gi+'_'+k,cur=getP(D,n);return `<div class="opr"><span>${esc(x)}</span><div class="seg">${[['ok','OK'],['nok','NOK'],['so','S.O.']].map(([v2,l2])=>`<label><input type="radio" name="${n}" value="${v2}" ${cur===v2?'checked':''}><span>${l2}</span></label>`).join('')}</div></div>`;}).join('')}</div>`).join('');
+    const ty=t==='d'?'date':t==='tel'?'tel':t==='mail'?'email':'text';
+    return `<label class="fld">${esc(l)}<input type="${ty}" name="${p}" value="${esc(val==null?'':val)}" ${t==='n'?'inputmode="decimal"':''} maxlength="200"></label>`;};
+  const aOk=SP.sec.some(s=>s[1].some(f=>f[2]==='ok'));
+  const envoiHtml=ctx.eid?`<div class="as"><h3>Envoi par mail</h3><p class="muted" style="margin:0">L'attestation part comme celle des chaudières : à l'occupant, au client du contrat, au sous-traitant et au bureau (adresses des fiches).</p>${champ(['mail','Mail de l\'occupant','mail'])}</div>`
+    :`<div class="as"><h3>Envoi au client</h3>${champ(['mail','Mail du client','mail'])}<label class="qchk"><input type="checkbox" name="envoi"${D.envoi?' checked':''}> Envoyer le PDF signé au client par mail, avec le bureau en copie</label></div>`;
+  ov.innerHTML=`<div class="ah"><button class="btn" type="button" data-dt="fermer">Fermer</button><b>${esc(DT_TYPES[kind])}</b><span class="sp"></span><span class="muted" style="color:#dfe">brouillon gardé</span></div>
+   <form class="ab" id="dtf" novalidate>${aOk?`<div class="as" style="padding:10px 14px"><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><span class="muted">Coche OK, NOK ou S.O. pour chaque point, ou tout d'un coup.</span><button class="btn" type="button" data-dt="toutok">Tout mettre OK</button></div></div>`:''}
+    ${SP.sec.map(([t,fs])=>`<div class="as"><h3>${esc(t)}</h3><div class="g2">${fs.filter(f=>['t','tel','mail','d','n'].indexOf(f[2])>=0).map(champ).join('')}</div>${fs.filter(f=>['t','tel','mail','d','n'].indexOf(f[2])<0).map(champ).join('')}</div>`).join('')}
+    <div class="as"><h3>Signatures</h3>${SP.sig.map(([k,l])=>`<div class="sigw" style="margin-bottom:12px">${champ([k==='tech'?'tech.nom':'cliNom',l,'t'])}<canvas id="dts-${k}" aria-label="Signature : ${esc(l)}"></canvas><div class="row" style="gap:8px"><button class="btn" type="button" data-dt="eff-${k}">Effacer</button></div></div>`).join('')}</div>
+    ${envoiHtml}<p class="err" id="dt-err" role="alert"></p></form>
+   <div class="af"><button class="btn primary big" type="button" data-dt="valider">Valider et créer le PDF</button></div>`;
+  if(D.cliNom==null)D.cliNom=D.cli.nom;
+  const pads={};SP.sig.forEach(([k])=>{const cur=k==='tech'?D.tech.sig:D.cliSig;pads[k]=sigPad(ov.querySelector('#dts-'+k),cur,()=>{if(k==='tech')D.tech.sig=pads[k].png();else D.cliSig=pads[k].png();garder();});});
+  const lire=()=>{const vu={};Array.from(ov.querySelector('#dtf').elements).forEach(el=>{
+    if(el.dataset&&el.dataset.multi){const p=el.dataset.multi;if(!vu[p]){vu[p]=1;setP(D,p,[]);}if(el.checked)getP(D,p).push(Number(el.value));return;}
+    if(!el.name)return;if(el.type==='radio'){if(!vu[el.name]){vu[el.name]=1;setP(D,el.name,getP(D,el.name)||'');}if(el.checked)setP(D,el.name,el.value);return;}
+    if(el.type==='checkbox'){setP(D,el.name,el.checked);return;}setP(D,el.name,el.value.trim());});};
+  ov.addEventListener('input',()=>{lire();garder();});ov.addEventListener('change',()=>{lire();garder();});
+  ov.addEventListener('click',async ev=>{const b=ev.target.closest('[data-dt]');if(!b)return;const k=b.dataset.dt;
+    if(k==='fermer'){lire();garder();fermer();return;}
+    if(k.indexOf('eff-')===0){const w=k.slice(4);pads[w].clear();if(w==='tech')D.tech.sig='';else D.cliSig='';garder();return;}
+    if(k==='toutok'){ov.querySelectorAll('.opr').forEach(r=>{if(!r.querySelector('input:checked')){const x=r.querySelector('input[value=ok]');if(x)x.checked=true;}});lire();garder();return;}
+    if(k==='valider'){lire();const err=ov.querySelector('#dt-err');
+      let pb='';for(const [p,l] of SP.req){if(!String(getP(D,p)||'').trim()){pb='Il manque '+l+'.';break;}}
+      if(!pb&&SP.okReq){const n=ov.querySelectorAll('.opr').length,f=ov.querySelectorAll('.opr input:checked').length;if(f<n)pb='Coche OK, NOK ou S.O. pour les '+(n-f)+' point(s) restant(s).';}
+      if(!pb&&(!D.tech.nom||!D.tech.sig))pb='Nom et signature de l\'intervenant manquants.';
+      if(!pb&&SP.sigCli&&(!D.cliNom||!D.cliSig))pb='Nom et signature du client manquants.';
+      if(!pb&&!ctx.eid&&D.envoi&&!MAIL_OK(D.mail))pb='Mail du client manquant ou incorrect (ou décoche l\'envoi).';
+      if(pb){err.textContent=pb;err.scrollIntoView({block:'center'});return;}
+      b.disabled=true;b.textContent='Création du PDF…';
+      let blob;try{blob=await pdfDT(kind,D);}catch(x){console.error(x);b.disabled=false;b.textContent='Valider et créer le PDF';err.textContent=x&&x.message==='lib'?'Le module PDF n\'est pas chargé : ouvre le document une fois avec du réseau.':'Création du PDF impossible.';return;}
+      if(!S.owner){if(D.tech.sig)ls.set('atlas-sig-tech',D.tech.sig);if(D.tech.nom)ls.set('atlas-tech-nom',D.tech.nom);if(D.tech.aptitude)ls.set('atlas-tech-apt',D.tech.aptitude);}
+      D.fini=true;garder();
+      if(ctx.eid){await finirPac(enById(ctx.eid),D,blob,ov,fermer);return;}
+      finirDoc(kind,ctx,D,blob,ov,fermer);}
+  });
+}
+function nomDT(kind,D){return (DT_TYPES[kind].replace(/\s*\(.*\)/,'')+' '+(D.cli.nom||'')+' '+(D.date||S.today)).replace(/[\\/:*?"<>|]+/g,'_').replace(/\s+/g,' ').trim()+'.pdf';}
+function ecranFin(ov,titre,sousTitre,blob,nom,fermer){
+  const url=URL.createObjectURL(blob);const file=new File([blob],nom,{type:'application/pdf'});ov.querySelector('.af').remove();
+  ov.querySelector('.ab').outerHTML=`<div class="ab"><div class="as" style="text-align:center"><div class="okbig" aria-hidden="true">✓</div><h3 style="font-size:19px">${esc(titre)}</h3><p style="margin:0 0 4px"><b>${esc(sousTitre)}</b></p><p class="muted" id="dt-etat" style="margin:0 0 12px">Enregistrement…</p>
+    <div class="row" style="justify-content:center;gap:8px;flex-wrap:wrap"><button class="btn primary big" type="button" id="dt-sh">Partager le PDF</button><a class="btn big" href="${url}" download="${esc(nom)}">Télécharger</a><button class="btn big" type="button" id="dt-re" hidden>Réessayer</button><button class="btn big" type="button" id="dt-fin">Terminé</button></div></div></div>`;
+  ov.querySelector('#dt-sh').onclick=async()=>{try{if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file],title:nom});else{const a=document.createElement('a');a.href=url;a.download=nom;document.body.appendChild(a);a.click();a.remove();}}catch(x){}};
+  ov.querySelector('#dt-fin').onclick=()=>{URL.revokeObjectURL(url);fermer();};
+  return ov.querySelector('#dt-etat');
+}
+function finirDoc(kind,ctx,D,blob,ov,fermer){
+  const nom=nomDT(kind,D);const me=myTech();const et=ecranFin(ov,DT_TYPES[kind],D.cli.nom||'',blob,nom,fermer);let docId='';
+  const etape=async()=>{const re=ov.querySelector('#dt-re');re.hidden=true;
+    try{if(!docId){et.textContent='Enregistrement dans les documents…';const r=await window.__atlasDoc.uploadPdf(blob,nom);const id=coll('documents').doc().id;
+        const it=ctx.iid?S.it.find(x=>x.id===ctx.iid):null;
+        const o={chantierId:ctx.cid||(it&&it.chantierId)||'',interventionId:ctx.iid||'',type:DT_TYPES[kind],titre:DT_TYPES[kind]+' du '+frDate(D.date||S.today),fichier:r.id,nom,mime:'application/pdf',taille:blob.size,le:new Date().toISOString(),par:S.uid||'',parNom:S.owner?'Bureau':(me?me.nom:''),visibleST:!S.owner&&isST(me),
+          donnees:kind==='cerfa'?{fluide:D.eq.fluide,charge:D.eq.charge,teq:D.eq.teq,nature:D.nature,A:D.q.A,B:D.q.B,C:D.q.C,D:D.q.D,E:D.q.E,contenant:D.q.cont,bsff:D.q.bsff,client:D.cli.nom,date:D.date}:null};
+        await S.db.doc('documents/'+id).set(o);docId=id;}
+      let txt='<b class="st ok">Enregistré</b> dans les documents.';
+      if(D.envoi&&MAIL_OK(D.mail)){et.innerHTML=txt+' Envoi au client…';const e=await window.__atlasDoc.envoyerQuitus(docId,D.mail);txt+=' Envoyé à '+esc(e.a)+(e.cc?', copie au bureau ('+esc(e.cc)+')':'')+'.';}
+      et.innerHTML=txt;}
+    catch(x){const m=String(x&&x.message||'');et.innerHTML=(docId?'<b class="st ok">Enregistré</b>, mais le mail n\'est pas parti : ':'')+(/hors ligne/.test(m)?'pas de réseau. Télécharge ou partage le PDF maintenant, puis réessaie.':m==='quota'?'limite de mails du jour atteinte.':m==='mail'?'adresse mail incorrecte.':'réessaie dans un instant.');re.hidden=false;}};
+  ov.querySelector('#dt-re').onclick=etape;etape();
+}
+async function finirPac(e,D,blob,ov,fermer){
+  const id=coll('attestations').doc().id;const me=myTech();const nom=nomDT('pac',D);
+  const nok=Object.keys(D.ops||{}).filter(k=>D.ops[k]==='nok').length;const concl=D.conclusion==='Bon fonctionnement'?'ok':D.conclusion==='Mise à l\'arrêt'?'danger':D.conclusion?'anomalie':'';
+  const rec={entretienId:e.id,contratId:e.contratId,numero:D.numero||'',date:D.date,type:'pac',conclusion:concl,prochain:D.prochain||'',technicien:D.tech.nom,clientNom:D.cliNom,mailOccupant:(D.mail||'').toLowerCase(),nok,coAmb:'',rendement:'',obs:String(D.defauts||'').slice(0,400),
+    par:S.uid||'',parNom:S.owner?'Bureau':(me?me.nom:''),le:new Date().toISOString(),nom,mime:'application/pdf',taille:blob.size};
+  const item={id,rec,techId:!S.owner&&me?me.id:'',pdf:await b64De(blob),roles:['occupant','client','st','bureau'],maj:{marque:D.sys.marque,modele:D.sys.modele,serie:D.sys.serie,puissance:D.sys.puissance}};
+  const l=envois();l.push(item);if(!envoisSet(l)){l.pop();item.pdf='';}
+  const et=ecranFin(ov,'Attestation d\'entretien PAC créée',(D.cli.nom||'')+(D.numero?' · N° '+D.numero:''),blob,nom,fermer);
+  if(!item.pdf){et.textContent='Mémoire du téléphone pleine : télécharge ou partage le PDF maintenant.';return;}
+  et.textContent='Enregistrement et envoi par mail en cours…';render();
+  const r=await traiterEnvois();const x=r[id];et.innerHTML=x&&x.ok?esc(x.txt):x&&x.attente?'<b class="st warn">Pas de réseau</b> L\'attestation partira toute seule dès que le réseau revient (appli ouverte).':esc((x&&x.txt)||'Envoi en attente.');
+}
+async function pdfDT(kind,D){
+  const SP=DT[kind];const J=await chargerScript(BASE_URL+'jspdf.umd.min.js','jspdf').catch(()=>{throw new Error('lib');});await logoPret();
+  const doc=new J.jsPDF({unit:'mm',format:'a4',compress:true});const X=14,W=182;let y=10;
+  const f=(st,sz)=>{doc.setFont('helvetica',st);doc.setFontSize(sz);};
+  const entete=()=>{if(logoPdf){try{doc.addImage(logoPdf,'PNG',X,10,42,13.9);}catch(x){}}
+    f('bold',8.6);doc.text('ATLAS ÉNERGIE SARL',X+W,13,{align:'right'});f('normal',7);['16 rue de la Division Leclerc, 57445 Reding','Tél. 03 87 23 51 87  |  contact@atlas-energie.fr','www.atlasenergie57.com','SIRET 508 519 345 00013  |  APE 4322B'].forEach((l,k)=>doc.text(l,X+W,16.5+k*3,{align:'right'}));};
+  const nouvelle=()=>{doc.addPage();entete();y=32;};const place=h=>{if(y+h>284)nouvelle();};
+  doc.setLineWidth(0.2);doc.setDrawColor(110,110,110);
+  entete();y=33;f('bold',13);doc.text(SP.titre,105,y,{align:'center'});y+=5;f('bold',8.8);doc.splitTextToSize(SP.sous,W).forEach(l=>{doc.text(l,105,y,{align:'center'});y+=4;});
+  if(SP.ref){f('italic',6.8);doc.text(SP.ref,105,y,{align:'center'});y+=3.5;}
+  f('normal',7.6);const enTete=[D.numero?'N° '+D.numero:'',D.devis?'Devis '+D.devis:'',isIso(D.date)?'Date : '+frDate(D.date):''].filter(Boolean).join('   ');if(enTete){doc.text(enTete,X+W,y+1,{align:'right'});}y+=4;
+  const fmt=(t,v)=>{if(v==null||v==='')return '';if(t==='d')return isIso(v)?frDate(v):String(v);return String(v);};
+  const boite=(x,yy,on)=>{doc.setDrawColor(90,90,90);doc.rect(x,yy,2.6,2.6);if(on){doc.setDrawColor(20,20,20);doc.setLineWidth(0.4);doc.line(x+0.4,yy+0.4,x+2.2,yy+2.2);doc.line(x+2.2,yy+0.4,x+0.4,yy+2.2);doc.setLineWidth(0.2);}doc.setDrawColor(110,110,110);};
+  const titreSec=t=>{place(14);doc.setFillColor(222,232,224);doc.rect(X,y,W,5.6,'FD');f('bold',8.4);doc.text(t,X+2,y+3.9);y+=5.6;};
+  const cellule=(x,w,l,val,lw)=>{f('bold',7.2);const tl=doc.splitTextToSize(l,lw-2);f('normal',7.8);const tv=doc.splitTextToSize(val||' ',w-lw-2);return {h:Math.max(5.4,Math.max(tl.length*2.9,tv.length*3.3)+2.2),dessin:(h)=>{doc.setFillColor(244,246,244);doc.rect(x,y,lw,h,'FD');doc.rect(x+lw,y,w-lw,h);f('bold',7.2);doc.text(tl,x+1.2,y+3.4);f('normal',7.8);doc.text(tv,x+lw+1.2,y+3.6);}};};
+  for(const [t,fs] of SP.sec){titreSec(t);
+    const simples=fs.filter(x=>['t','tel','mail','d','n','r'].indexOf(x[2])>=0&&x[2]!=='p');
+    for(let k=0;k<simples.length;k+=2){const a=simples[k],b=simples[k+1];const w=W/2;
+      const ca=cellule(X,b?w:W,a[1],fmt(a[2],getP(D,a[0])),b?34:50),cb=b?cellule(X+w,w,b[1],fmt(b[2],getP(D,b[0])),34):null;const h=Math.max(ca.h,cb?cb.h:0);place(h);ca.dessin(h);if(cb)cb.dessin(h);y+=h;}
+    for(const [p,l,ty,o] of fs){
+      if(ty==='p'){f('italic',7.4);const tl=doc.splitTextToSize(o,W-3);place(tl.length*3.2+2);doc.rect(X,y,W,tl.length*3.2+2.4);doc.text(tl,X+1.5,y+3.4);y+=tl.length*3.2+2.4;}
+      if(ty==='x'){const val=String(getP(D,p)||'');f('normal',7.8);const tl=doc.splitTextToSize(val||' ',W-3);const h=Math.max(8,tl.length*3.3+5.4);place(h);doc.rect(X,y,W,h);f('bold',7.2);doc.text(l,X+1.2,y+3.2);f('normal',7.8);doc.text(tl,X+1.5,y+6.6);y+=h;}
+      if(ty==='c'){const a=Array.isArray(getP(D,p))?getP(D,p):[];f('normal',7.6);const lignes=o.map((x,k)=>({x,on:a.indexOf(k)>=0,t:doc.splitTextToSize(x,W/2-8)}));
+        for(let k=0;k<lignes.length;k+=2){const L=lignes[k],R=lignes[k+1];const h=Math.max(L.t.length,R?R.t.length:0)*3.2+2.2;place(h);doc.rect(X,y,W,h);boite(X+1.5,y+1.1,L.on);doc.text(L.t,X+5.2,y+3.2);if(R){boite(X+W/2+1.5,y+1.1,R.on);doc.text(R.t,X+W/2+5.2,y+3.2);}y+=h;}}
+      if(ty==='ok'){const cw=9,lw=W-3*cw;place(6);doc.setFillColor(244,246,244);doc.rect(X,y,W,4.8,'FD');f('bold',7.2);doc.text('Point contrôlé',X+1.5,y+3.3);['OK','NOK','S.O.'].forEach((h,i)=>doc.text(h,X+lw+cw*i+cw/2,y+3.3,{align:'center'}));y+=4.8;
+        o.forEach(([g,items],gi)=>{place(5);f('bold',7.2);doc.rect(X,y,W,4.4);doc.text(g,X+1.5,y+3.1);y+=4.4;
+          items.forEach((it,k)=>{const v2=getP(D,p+'.'+gi+'_'+k);f('normal',7.4);const tl=doc.splitTextToSize(it,lw-3);const h=tl.length*3.1+1.8;place(h);doc.rect(X,y,lw,h);doc.text(tl,X+3,y+3);
+            ['ok','nok','so'].forEach((c,i)=>{doc.rect(X+lw+cw*i,y,cw,h);if(v2===c){f('bold',8);doc.setTextColor(c==='nok'?180:20,c==='ok'?110:30,30);doc.text('X',X+lw+cw*i+cw/2,y+h/2+1.2,{align:'center'});doc.setTextColor(0,0,0);}});y+=h;});});}
+    }
+    y+=1.5;}
+  // signatures
+  const w2=(W-6)/2,hb=34;place(hb+16);y+=2;
+  SP.sig.forEach(([k,l],i)=>{const x0=X+i*(w2+6);f('bold',7.6);doc.setFillColor(244,246,244);doc.rect(x0,y,w2,6,'FD');doc.text(doc.splitTextToSize(l,w2-3)[0],x0+1.5,y+4);doc.rect(x0,y+6,w2,hb);
+    f('normal',7.6);doc.text('Nom : '+(k==='tech'?D.tech.nom:D.cliNom||''),x0+1.5,y+10.5);
+    const sg=k==='tech'?D.tech.sig:D.cliSig;if(sg){try{const p=doc.getImageProperties(sg);const s2=Math.min((w2*0.6)/p.width,(hb-10)/p.height);doc.addImage(sg,'PNG',x0+3,y+12,p.width*s2,p.height*s2);}catch(x){}}
+    if(k==='tech'){const cach=S.reg&&S.reg.cachet;if(cach){try{const p=doc.getImageProperties(cach);const s2=Math.min((w2*0.38)/p.width,(hb-8)/p.height);doc.addImage(cach,'JPEG',x0+w2-p.width*s2-2,y+6+hb-p.height*s2-2,p.width*s2,p.height*s2);}catch(x){}}
+      else{doc.setTextColor(30,122,51);f('bold',6.8);doc.text('ATLAS ÉNERGIE SARL',x0+w2-2,y+6+hb-8,{align:'right'});f('normal',6.2);doc.text('57445 Reding · 03 87 23 51 87',x0+w2-2,y+6+hb-5,{align:'right'});doc.text('SIRET 508 519 345 00013',x0+w2-2,y+6+hb-2,{align:'right'});doc.setTextColor(0,0,0);}}});
+  y+=hb+8;
+  if(SP.mentions){f('italic',6.8);const tl=doc.splitTextToSize(SP.mentions,W);place(tl.length*3+2);doc.text(tl,X,y);y+=tl.length*3+2;}
+  const n=doc.getNumberOfPages();for(let p=1;p<=n;p++){doc.setPage(p);f('normal',6.6);doc.setTextColor(120,120,120);doc.text(DT_TYPES[kind]+(D.numero?' N° '+D.numero:'')+'  ·  page '+p+'/'+n,105,292,{align:'center'});doc.setTextColor(0,0,0);}
+  return doc.output('blob');
+}
+const estPac=e=>!!e&&/pac|clim|thermo/i.test(String(e.energie||''));
+const estInstallClim=i=>!!i&&/install|mise en service|pose/i.test(i.travaux||'')&&/clim|pac\b|pompe à chaleur|split|gainable|thermodyn/i.test((i.travaux||'')+' '+((chOf(i)||{}).nom||''));
+function dtChoix(ctx,seul){
+  const L=[['mes','Attestation de mise en service','Installation de clim ou de PAC, essais, signée par le client'],['cerfa','Fiche d\'intervention fluides (Cerfa 15497*04)','Dès qu\'on charge, récupère du fluide ou fait un contrôle d\'étanchéité'],['c15498','Contrat de mise en service (Cerfa 15498)','Quand le client a acheté lui-même un équipement préchargé'],['pac','Attestation d\'entretien PAC','Entretien d\'une PAC ou d\'une clim de 4 à 70 kW (tous les 2 ans)']].filter(x=>!seul||seul.indexOf(x[0])>=0);
+  modal('Document technique',`<div class="dtl">${L.map(([k,t,d])=>`<button type="button" class="dtc" data-dt-go="${k}"><b>${esc(t)}</b><span class="muted">${esc(d)}</span></button>`).join('')}</div><div class="row" style="justify-content:flex-end"><button class="btn" type="button" data-close-m>Annuler</button></div>`,async()=>true,{noActions:true,onReady:f=>{f.querySelectorAll('[data-dt-go]').forEach(b=>b.onclick=()=>{closeModal();dtForm(b.dataset.dtGo,ctx);});f.querySelector('[data-close-m]').onclick=closeModal;}});
+}
+function dtListe(filtre){const L=S.docs.filter(filtre).filter(d=>Object.values(DT_TYPES).indexOf(d.type)>=0).sort((a,b)=>String(b.le).localeCompare(String(a.le)));
+  return L.map(docHtml).join('');}
+
 /* ---------- Aperçu : voir l'appli comme un sous-traitant ---------- */
 function apercuDebut(id){const t=teById(id);if(!t||!S.owner)return;closeDrawer();closeModal();S.apercu=id;S.owner=false;S.view='moi';S.apercuRetour=isST(t)?'soustraitants':'bureau';
   setNotice('apercu',`<span>Aperçu : tu vois l'appli comme <b>${esc(t.nom)}</b>. Ce que tu fais ici est enregistré pour de vrai.</span><button class="btn primary" type="button" data-apercu-fin>Quitter l'aperçu</button>`);
@@ -2647,7 +2888,7 @@ function apercuFin(){if(!S.apercu)return;S.apercu='';S.owner=true;setNotice('ape
 
 /* ---------- Événements ---------- */
 document.addEventListener('click',ev=>{
-  const t=ev.target.closest('[data-rsv-new],[data-rsv-edit],[data-lever],[data-rec],[data-ouvrir-ch],[data-quitus],[data-vocal],[data-re-new],[data-re-edit],[data-re-pdf],[data-int-pdf],[data-rdv-mail],[data-ent],[data-ent-f],[data-att-new],[data-ent-rdv],[data-ent-abs],[data-ent-edit],[data-ent-new],[data-ct-new],[data-ct-edit],[data-ent-import],[data-att-open],[data-att-send],[data-att-del],[data-apercu],[data-apercu-fin],[data-ent-export],[data-cachet]');
+  const t=ev.target.closest('[data-dt-choix],[data-dt-mes],[data-dt-int],[data-rsv-new],[data-rsv-edit],[data-lever],[data-rec],[data-ouvrir-ch],[data-quitus],[data-vocal],[data-re-new],[data-re-edit],[data-re-pdf],[data-int-pdf],[data-rdv-mail],[data-ent],[data-ent-f],[data-att-new],[data-ent-rdv],[data-ent-abs],[data-ent-edit],[data-ent-new],[data-ct-new],[data-ct-edit],[data-ent-import],[data-att-open],[data-att-send],[data-att-del],[data-apercu],[data-apercu-fin],[data-ent-export],[data-cachet]');
   if(!t||t.closest('#attx'))return;
   if(t.hasAttribute('data-apercu-fin')){apercuFin();return;}
   if(t.dataset.entF){S.entF.f=t.dataset.entF;render();return;}
@@ -2660,6 +2901,9 @@ document.addEventListener('click',ev=>{
   if(t.dataset.attOpen){const a=S.at.find(x=>x.id===t.dataset.attOpen);if(a&&a.fichier&&window.__atlasDoc)window.__atlasDoc.ouvrir(a.fichier,a.nom,'application/pdf');
     else{const it=envois().find(x=>x.id===t.dataset.attOpen);if(it&&it.pdf){const u=URL.createObjectURL(blobDe(it.pdf));const l=document.createElement('a');l.href=u;l.download=it.rec.nom;document.body.appendChild(l);l.click();l.remove();}}return;}
   if(t.dataset.attSend){closeDrawer();envoiForm(t.dataset.attSend);return;}
+  if(t.dataset.dtChoix){dtChoix({cid:t.dataset.dtChoix});return;}
+  if(t.dataset.dtMes){const i=S.it.find(x=>x.id===t.dataset.dtMes);if(i)dtChoix({cid:i.chantierId||'',iid:i.id},['mes','cerfa','c15498']);return;}
+  if(t.dataset.dtInt){const i=S.it.find(x=>x.id===t.dataset.dtInt);if(i)dtChoix({cid:i.chantierId||'',iid:i.id});return;}
   if(t.dataset.quitus){quitusForm(t.dataset.quitus);return;}
   if(t.dataset.rsvNew){reserveForm(t.dataset.rsvNew);return;}
   if(t.dataset.rsvEdit){const r=S.rv.find(x=>x.id===t.dataset.rsvEdit);if(r)reserveForm(r.chantierId,r);return;}
@@ -2716,7 +2960,12 @@ html.attx-on,html.attx-on body{overflow:hidden}
 @media(max-width:430px){.opr{grid-template-columns:1fr}}
 .sigw{display:grid;gap:6px}.sigw canvas{width:100%;height:170px;border:1.5px dashed #9aa79c;border-radius:12px;background:#fff;touch-action:none}
 .voix{display:grid;gap:8px;padding:10px 12px;border:1px dashed #b9c6ba;border-radius:10px;background:var(--paper)}.voix select{font-size:15px;padding:8px;border-radius:8px;border:1px solid var(--line);max-width:100%}.voix audio,.vocal audio{width:100%;max-width:420px}
-details.orig{font-size:13px;color:var(--muted);margin:2px 0 6px}.rsvs{display:grid;gap:8px}.rsv{border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:8px;padding:10px 12px;display:grid;gap:6px;min-width:0}.rsv.lev{border-left-color:var(--ok)}
+details.orig{font-size:13px;color:var(--muted);margin:2px 0 6px}
+#vtel{position:fixed;inset:0;z-index:80;background:rgba(18,32,24,.82);display:flex;align-items:center;justify-content:center;gap:28px}
+#vtel .vt-side{background:#fff;border-radius:12px;padding:16px;width:250px;display:grid;gap:10px;align-self:center}
+#vtel .vt-ph{width:390px;height:844px;flex:none;border:14px solid #111;border-radius:44px;background:#111;overflow:hidden;transform-origin:center center;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+#vtel iframe{width:390px;height:844px;border:0;display:block;background:#fff;border-radius:30px}
+.dtl{display:grid;gap:8px}.dtc{display:grid;gap:2px;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--paper);cursor:pointer;font:inherit;color:inherit}.dtc:hover{border-color:var(--ok)}.rsvs{display:grid;gap:8px}.rsv{border:1px solid var(--line);border-left:4px solid var(--warn);border-radius:8px;padding:10px 12px;display:grid;gap:6px;min-width:0}.rsv.lev{border-left-color:var(--ok)}
 .rsv-h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.rsv-t{flex:1;min-width:140px;overflow-wrap:anywhere}
 .rsv-p{display:flex;gap:10px;flex-wrap:wrap}.rsv-p figure{margin:0;display:grid;gap:2px;justify-items:center;font-size:12px;color:var(--muted)}
 .rsv-p .th{position:relative;display:block;width:84px;height:84px;border-radius:6px;overflow:hidden;background:var(--paper);border:1px solid var(--line);padding:0;cursor:pointer}.rsv-p .th img{width:100%;height:100%;object-fit:cover;display:block}
