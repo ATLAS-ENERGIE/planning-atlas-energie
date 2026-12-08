@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="f44e4e6f3a1e">
+<meta name="atlas-version" content="b63aa26575b8">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -1146,6 +1146,7 @@ function card(i){
   const stIci=me&&!isST(me)&&i.chantierId?S.I.filter(x=>x.chantierId===i.chantierId&&hasST(x)&&x.debut<=i.fin&&x.fin>=i.debut):[];
   const stTxt=stIci.map(x=>named(x).filter(isSTid).map(id=>{const t=teById(id);return t.nom+(t.poste?' ('+t.poste+')':'')+' · '+(x.debut===x.fin?fmtShort(x.debut):fmtShort(x.debut)+' au '+fmtShort(x.fin))+(t.tel?' · '+t.tel:'');}).join(', ')).join(' ; ');
   const nDocs=i.chantierId?S.docs.filter(d=>d.chantierId===i.chantierId&&!d.stId&&(!meST()||d.visibleST===true)).length:0;
+  const nRsv=i.chantierId?S.rv.filter(r=>r.chantierId===i.chantierId&&r.statut!=='levee').length:0;
   const n=diff(i.debut,i.fin)+1;const e=etat(i);
   const maps=c.adresse?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.adresse)}`:'';
   const mr=me?myRap(i,me):[];const h=mr.reduce((s,r)=>s+r.heures,0);
@@ -1157,7 +1158,7 @@ function card(i){
     ${i.travaux?`<div class="tr">${esc(i.travaux)}</div>`:''}
     <div class="info">${c.adresse?`<div><span>Adresse :</span> ${esc(c.adresse)}</div>`:''}${c.contact?`<div><span>Contact :</span> ${esc(c.contact)}</div>`:''}${others.length?`<div><span>Avec :</span> ${esc(others.map(t=>t.nom+(t.tel?' ('+t.tel+')':'')).join(', '))}</div>`:''}${stTxt?`<div><span>Sous-traitant :</span> ${esc(stTxt)}</div>`:''}${h?`<div><span>Mes heures ici :</span> <b>${fmtH(h)}</b> (${mr.length} rapport${mr.length>1?'s':''})</div>`:''}</div>
     ${i.consignes?`<p class="cons">${esc(i.consignes)}</p>`:''}
-    <div class="acts">${canRap?`<button class="btn primary" type="button" ${dToday?`data-edit-rap="${esc(dToday.key)}"`:`data-new-rap="${esc(i.id)}"`}>${dToday?'Modifier mon rapport du jour':'Faire mon rapport'}</button>`:''}<button class="btn" type="button" data-inter="${esc(i.id)}">Détails${i.rapports.length?` (${i.rapports.length})`:''}</button>${maps?`<a class="btn" href="${esc(maps)}" target="_blank" rel="noopener">Itinéraire</a>`:''}${nDocs?`<button class="btn" type="button" data-chantier="${esc(i.chantierId)}">Documents (${nDocs})</button>`:''}</div>
+    <div class="acts">${canRap?`<button class="btn primary" type="button" ${dToday?`data-edit-rap="${esc(dToday.key)}"`:`data-new-rap="${esc(i.id)}"`}>${dToday?'Modifier mon rapport du jour':'Faire mon rapport'}</button>`:''}<button class="btn" type="button" data-inter="${esc(i.id)}">Détails${i.rapports.length?` (${i.rapports.length})`:''}</button>${maps?`<a class="btn" href="${esc(maps)}" target="_blank" rel="noopener">Itinéraire</a>`:''}${nRsv?`<button class="btn" type="button" data-chantier="${esc(i.chantierId)}" data-vers-rsv>Réserves à lever (${nRsv})</button>`:''}${nDocs?`<button class="btn" type="button" data-chantier="${esc(i.chantierId)}">Documents (${nDocs})</button>`:''}</div>
   </article>`;
 }
 function drawMoi(){
@@ -1332,7 +1333,7 @@ function openDrawer(id){
      ${i.horaire?`<dt>Horaire</dt><dd>${esc(i.horaire)}</dd>`:''}
      ${c.adresse?`<dt>Adresse</dt><dd>${esc(c.adresse)}<br><a href="${esc(maps)}" target="_blank" rel="noopener">Ouvrir dans Google Maps</a></dd>`:''}
      ${c.contact?`<dt>Contact</dt><dd>${esc(c.contact)}</dd>`:''}
-     ${!i.chantierId?'<dt>Type</dt><dd>Intervention ponctuelle (sans chantier)</dd>':`<dt>Chantier</dt><dd><button type="button" class="linkish" data-chantier="${esc(i.chantierId)}">${meST()?'Voir le chantier et ses documents':'Voir le fil, les heures et les documents du chantier'}</button></dd>`}</dl>
+     ${!i.chantierId?'<dt>Type</dt><dd>Intervention ponctuelle (sans chantier)</dd>':`<dt>Chantier</dt><dd><button type="button" class="linkish" data-chantier="${esc(i.chantierId)}">${meST()?'Voir le chantier et ses documents':'Voir le fil, les heures, les réserves et les documents du chantier'}</button></dd>`}${(()=>{const n=i.chantierId?S.rv.filter(r=>r.chantierId===i.chantierId&&r.statut!=='levee').length:0;return n?`<dt>Réserves</dt><dd><button type="button" class="linkish" data-chantier="${esc(i.chantierId)}" data-vers-rsv>${n} réserve${n>1?'s':''} à lever</button></dd>`:'';})()}</dl>
     ${i.consignes?`<p class="notes">${esc(i.consignes)}</p>`:''}
     <section class="pt"><div class="row" style="justify-content:space-between;align-items:center"><h3>Rapports</h3>${i.heures?`<span class="hrs">${fmtH(i.heures)} au total</span>`:''}</div>
      ${canAdd?`<button class="btn primary" type="button" data-new-rap="${esc(i.id)}">${S.owner?'+ Ajouter un rapport':'+ Faire mon rapport'}</button>`:''}
@@ -2448,7 +2449,7 @@ function reservesHtml(cid){
   if(!st){rec=rc.date?`Réception le <b>${esc(frDate(rc.date))}</b> · fin de la garantie de parfait achèvement le <b>${esc(frDate(finGpa(rc.date)))}</b>`:'Date de réception pas encore indiquée.';
     if(gere)rec+=` <button type="button" class="linkish" data-rec="${esc(cid)}">${rc.date?'Modifier':'Indiquer la date'}</button>`;}
   const ret=S.owner&&rc.date?`<p style="margin:0 0 8px">Retenue de garantie : ${retTag(rc)} <button type="button" class="linkish" data-rec="${esc(cid)}">Changer</button></p>`:'';
-  return `<section class="pt"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3>Réception et réserves</h3>
+  return `<section class="pt" id="rsv-${esc(cid)}"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h3>Réception et réserves</h3>
     ${gere?`<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" data-rsv-new="${esc(cid)}">+ Réserve</button><button class="btn" type="button" data-quitus="${esc(cid)}">Quitus de levée des réserves</button></div>`:''}</div>
    ${rec?`<p class="muted" style="margin:0 0 8px">${rec}</p>`:''}${ret}
    ${rv.length?`<p style="margin:0 0 8px">${rv.length} réserve${rv.length>1?'s':''} · ${rv.length-nOuv} levée${rv.length-nOuv>1?'s':''}${nOuv?` · <b class="st warn">${nOuv} à lever</b>`:' · <b class="st ok">toutes levées</b>'}</p><div class="rsvs">${rv.map(r=>rsvHtml(r,gere)).join('')}</div>`:'<div class="muted">Aucune réserve notée. Note-les le jour de la réception, avec une photo de chacune.</div>'}
@@ -2515,6 +2516,9 @@ function noticeRetenue(){
   setNotice('retenue',l.length?`<b>Retenue de garantie à réclamer :</b> ${l.slice(0,3).map(x=>`<button type="button" class="linkish" data-ouvrir-ch="${esc(x.cid)}">${esc(x.c.nom)}</button> (fin de garantie le ${esc(frDate(finGpa(x.rc.date)))}${(x.rc.retenue||{}).statut==='demandee'?', déjà demandée':''})`).join(', ')}${l.length>3?` et ${l.length-3} autre${l.length>4?'s':''}`:''}.`:null);
 }
 
+/* « Réserves à lever » sur une intervention : ouvre le chantier et descend aux réserves. */
+document.addEventListener('click',ev=>{const t=ev.target.closest&&ev.target.closest('[data-vers-rsv]');if(!t)return;const cid=t.dataset.chantier;
+  setTimeout(()=>{const x=document.getElementById('rsv-'+cid);if(x)x.scrollIntoView({block:'start'});},400);},true);
 /* Volet d'un chantier ouvert : on le redessine quand une réserve ou la réception change. */
 let drCh='';
 {const oc=openChantier;openChantier=function(cid){const r=oc(cid);drCh=$('#drawer').hidden?'':cid;return r;};
