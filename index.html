@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="366badb274b3">
+<meta name="atlas-version" content="66207f5cfcf9">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -364,7 +364,11 @@ function rpc(fn){const args=[].slice.call(arguments,1);
   return new Promise((ok,ko)=>{
     if(typeof google==='undefined'||!google.script||!google.script.run){ko(new Error('hors ligne'));return;}
     google.script.run.withSuccessHandler(ok).withFailureHandler(e=>{try{fail(e);}catch(x){ko(x);}})[fn].apply(null,args);});}
-function perdu(){LS.set('atlas-token','');ME=null;location.reload();}
+/* Copie locale du planning : l'appli s'ouvre tout de suite avec la dernière version reçue, puis se met à jour en arrière-plan. */
+const CK='atlas-cache',MK='atlas-moi';
+function oublier(){LS.set(CK,'');LS.set(MK,'');}
+function garderMoi(m){if(!token||!m)return;const o=Object.assign({},m);delete o.token;o.k=token.slice(0,16);LS.set(MK,JSON.stringify(o));}
+function perdu(){LS.set('atlas-token','');oublier();ME=null;location.reload();}
 const clean=e=>String((e&&e.message)||e||'').replace(/^.*Exception:\s*/,'').replace(/^Error:\s*/,'');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -692,7 +696,7 @@ function parametres(){
       <div class="row"><button class="btn" type="button" id="pa-x">Fermer</button><button class="btn" type="button" id="pa-out">Se déconnecter</button></div></div>`);
   d.querySelector('#pa-lang').onchange=e=>changerLangue(e.target.value);
   d.querySelector('#pa-x').onclick=()=>closeUi();
-  d.querySelector('#pa-out').onclick=async()=>{if(!confirm('Se déconnecter de cet appareil ?'))return;try{await rpc('deconnecter',token);}catch(e){}LS.set('atlas-token','');location.reload();};
+  d.querySelector('#pa-out').onclick=async()=>{if(!confirm('Se déconnecter de cet appareil ?'))return;try{await rpc('deconnecter',token);}catch(e){}LS.set('atlas-token','');oublier();location.reload();};
   const n=d.querySelector('#pa-n');if(n)n.onclick=async()=>{const ok=await activerNotifs(true);if(ok){try{const k=await rpc('testNotif',token);toast(k?'Notification de test envoyée.':'Notifications activées.');}catch(e){toast(msg(e));}}closeUi();};
   const i=d.querySelector('#pa-i');if(i)i.onclick=async()=>{if(!installEvt)return;installEvt.prompt();try{await installEvt.userChoice;}catch(e){}installEvt=null;closeUi();majBar();};
 }
@@ -704,12 +708,17 @@ document.addEventListener('click',ev=>{if(!document.documentElement.classList.co
 async function setup(){
   const st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
   appliquerLangue();
+  let me=null,copie=null;
+  if(token){try{const m=JSON.parse(LS.get(MK)||'null'),c=JSON.parse(LS.get(CK)||'null');const k=token.slice(0,16);if(m&&m.uid&&m.k===k&&c&&c.k===k&&c.docs){me=m;copie=c;}}catch(e){}}
+  if(!copie){
   let inf=null;
   for(let k=0;!inf;k++){try{inf=await rpc('info');}catch(e){ui(`<h2>Connexion…</h2><p>Le planning n'arrive pas à joindre Google. Vérifie la connexion internet du téléphone.</p><p class="err">${esc(clean(e))}</p>`);await new Promise(r=>setTimeout(r,Math.min(15000,2000+k*1000)));}}
-  let me=null;
   if(token){for(let k=0;k<3&&!me;k++){try{me=await rpc('moi',token);if(!me)break;}catch(e){await new Promise(r=>setTimeout(r,1500));}}}
-  if(!me){LS.set('atlas-token','');token='';if(CFG.api&&IOS&&!STANDALONE)await ecranInstallIos();me=await ecranConnexion();}
+  if(!me){LS.set('atlas-token','');token='';oublier();if(CFG.api&&IOS&&!STANDALONE)await ecranInstallIos();me=await ecranConnexion();}
+  garderMoi(me);
+  }
   ME=me;mode=me.role==='bureau'?'bureau':'tech';uid=me.uid;window.__atlasMoi=me;
+  if(copie)apply({v:copie.v,docs:copie.docs},true);
   closeUi();
   const bar=document.createElement('div');bar.id='atlas-bar';
   const IC=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -732,6 +741,12 @@ async function setup(){
   try{if(sessionStorage.getItem('atlas-maj')){sessionStorage.removeItem('atlas-maj');setTimeout(()=>toast('Appli mise à jour.'),600);}}catch(e){}
   setTimeout(verifVersion,8000);
   ready();
+  if(copie){
+    const b=bar.querySelector('#ab-s');b.classList.add('spin');
+    sync().finally(()=>b.classList.remove('spin'));
+    rpc('moi',token).then(m=>{if(!m){perdu();return;}garderMoi(m);
+      if(m.uid!==me.uid||m.role!==me.role||!!m.st!==!!me.st||(m.techId||'')!==(me.techId||''))location.reload();}).catch(()=>{});
+  }
 }
 
 /* ---------- Données ---------- */
@@ -740,15 +755,16 @@ const listeners={};
 const snap=docs=>{const d=(docs||[]).map(x=>({id:x.id,exists:true,data:()=>x.data,metadata:{fromCache:false,hasPendingWrites:false}}));
   return {docs:d,size:d.length,empty:!d.length,metadata:{fromCache:false,hasPendingWrites:false},docChanges:()=>[]};};
 function emit(col){const c=store.cols[col]||{docs:[]};(listeners[col]||[]).slice().forEach(f=>{try{f(snap(c.docs));}catch(e){console.error(e);}});}
-function apply(res){
+function apply(res,local){
   if(!res||res.same){if(res&&res.v)store.v=res.v;return;}
   let rows=[];try{rows=JSON.parse(res.docs||'[]');}catch(e){return;}
+  if(!local&&token&&typeof res.docs==='string')LS.set(CK,JSON.stringify({k:token.slice(0,16),v:res.v,docs:res.docs}));
   const by={};rows.forEach(r=>{let d=null;try{d=JSON.parse(r[2]);}catch(e){}if(d&&typeof d==='object')(by[r[0]]=by[r[0]]||[]).push({id:r[1],data:d});});
   const keys=new Set(Object.keys(by).concat(Object.keys(store.cols)).concat(Object.keys(listeners)));
   store.v=res.v;const first=!store.loaded;store.loaded=true;
   keys.forEach(col=>{const docs=(by[col]||[]).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);const sig=JSON.stringify(docs);
     const old=store.cols[col];if(first||!old||old.sig!==sig){store.cols[col]={sig,docs};emit(col);}});
-  offline(false);
+  if(!local)offline(false);
   try{majNoms();majDemandes();}catch(e){console.warn(e);}
 }
 function majDemandes(){
