@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="8cc2a6e19e92">
+<meta name="atlas-version" content="48fb043d5da5">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -1084,17 +1084,18 @@ const ICO={moi:SVG('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M1
   chantiers:SVG('<path d="M3 21h18M5 21V10l7-5 7 5v11"/><path d="M10 21v-5h4v5"/>'),
   heures:SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   entretiens:SVG('<path d="M12 3c2.2 3 5.5 5.2 5.5 9.4a5.5 5.5 0 0 1-11 0c0-2.2 1-3.8 2.2-5 .4 2 1.5 3.2 3 3.4-1-2.6-.9-5.3.3-7.8z"/>'),
-  bureau:SVG('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>')};
+  bureau:SVG('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/>'),
+  materiel:SVG('<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>')};
 function views(){const v=[];const me=myTech();if(me)v.push(['moi','Mon planning']);if(isST(me)){if(entsVus().length)v.push(['entretiens','Entretiens']);return v;}
-  v.push(['semaine',S.owner?'Salariés':'Planning global']);if(S.owner)v.push(['soustraitants','Sous-traitants']);if(S.owner||entsVus().length)v.push(['entretiens','Entretiens']);v.push(['chantiers','Chantiers']);if(S.owner)v.push(['heures','Heures'],['bureau','Bureau']);return v;}
+  v.push(['semaine',S.owner?'Salariés':'Planning global']);if(S.owner)v.push(['soustraitants','Sous-traitants']);if(S.owner||entsVus().length)v.push(['entretiens','Entretiens']);v.push(['chantiers','Chantiers']);if(S.owner)v.push(['heures','Heures'],['materiel','Matériel'],['bureau','Bureau']);else if(me)v.push(['materiel','Matériel']);return v;}
 let raf=0;function render(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;draw();});}
 function apresDraw(){if(S.view==='chantiers'&&!S.chantier&&S.qch)filtrerChantiers();}
 function draw(){
   try{noticeRetenue();barTel();apercuAuto();}catch(x){}
   const vs=views();if(!vs.some(x=>x[0]===S.view))S.view=vs[0][0];
   const late=aFaire().length;
-  const rem=S.owner?S.I.filter(i=>['apointer','probleme'].indexOf(etat(i))>=0).length:0;
-  $('#tabs').innerHTML=vs.map(([k,l])=>`<button class="tab" role="tab" type="button" data-view="${k}" aria-selected="${k===S.view}">${ICO[k]||''}<span class="tl">${l}</span>${k==='moi'&&late?`<span class="n">${late}</span>`:''}${k==='bureau'&&rem?`<span class="n">${rem}</span>`:''}</button>`).join('');
+  const rem=S.owner?S.I.filter(i=>['apointer','probleme'].indexOf(etat(i))>=0).length:0;const nMat=nbMateriel();
+  $('#tabs').innerHTML=vs.map(([k,l])=>`<button class="tab" role="tab" type="button" data-view="${k}" aria-selected="${k===S.view}">${ICO[k]||''}<span class="tl">${l}</span>${k==='moi'&&late?`<span class="n">${late}</span>`:''}${k==='bureau'&&rem?`<span class="n">${rem}</span>`:''}${k==='materiel'&&nMat?`<span class="n">${nMat}</span>`:''}</button>`).join('');
   const w=$('#who');w.hidden=!S.ready||!S.db;const t=myTech();
   $('#whoName').textContent=S.owner?'Bureau':(t?t.nom:'Choisir mon nom');
   w.style.setProperty('--c',S.owner?'var(--accent)':(t?eqColor(t.equipeId):'var(--muted)'));w.disabled=S.owner;
@@ -1113,6 +1114,7 @@ function draw(){
   else if(S.view==='soustraitants')m.innerHTML=drawST();
   else if(S.view==='entretiens'){const f=document.activeElement&&document.activeElement.id==='enq';const pos=f?document.activeElement.selectionStart:0;m.innerHTML=drawEntretiens();if(S.entF.q)filtrerEnt();if(f){const q=document.getElementById('enq');if(q){q.focus();try{q.setSelectionRange(pos,pos);}catch(e){}}}}
   else if(S.view==='heures')m.innerHTML=drawHeures();
+  else if(S.view==='materiel')m.innerHTML=drawMateriel();
   else m.innerHTML=drawBureau();
 }
 function drawFiltre(){
@@ -3406,42 +3408,48 @@ function frequents(tid){const n={};S.cs.forEach(x=>(x.lignes||[]).forEach(l=>{if
 const consoDe=(iid,date,tid)=>S.cs.find(x=>x.id===`${iid}_${date}_${tid}`)||null;
 const ligneTxt=l=>`${qteFr(l.q)}${l.u?' '+l.u:''} ${l.d}`;
 
+// Éditeur de lignes d'articles (fournitures, demandes, listes) : recherche dans la liste Batigest, quantités, article hors liste.
+const editeurHtml=titre=>`<div class="fld">${titre}<div id="cs-l" class="csl"></div></div>
+  <div class="fld"><label for="cs-q">Ajouter un article</label><input type="text" id="cs-q" placeholder="Code ou nom : raccord 3/4, tube cuivre 18…" autocomplete="off" enterkeyhint="search"><div id="cs-r" class="csr"></div>
+    <button type="button" class="linkish" id="cs-libre" style="justify-self:start">+ Article hors liste</button></div>`;
+const lignesPropres=l=>l.map(x=>Object.assign({},x,{c:x.c||'',d:String(x.d||'').trim().slice(0,160),u:String(x.u||'').trim().slice(0,12),q:Math.round((Number(String(x.q).replace(',','.'))||0)*1000)/1000})).filter(x=>x.d&&x.q>0).slice(0,150);
+function editeurLignes(f,st,tid){
+  const L=f.querySelector('#cs-l'),Rz=f.querySelector('#cs-r'),q=f.querySelector('#cs-q');
+  const peindre=()=>{const l=st.l;L.innerHTML=l.length?l.map((x,k)=>`<div class="csx">${x.c?`<div class="csd"><b>${esc(x.d)}</b><span class="muted">${esc(x.c)}${x.u?' · '+esc(x.u):''}</span></div>`:`<div class="csd csd-l"><input type="text" data-des="${k}" value="${esc(x.d)}" maxlength="160" placeholder="Désignation"><input type="text" data-u="${k}" value="${esc(x.u||'')}" maxlength="12" placeholder="Unité" class="csu"></div>`}
+      <div class="csq"><button type="button" class="btn icon" data-m="${k}" aria-label="Moins">−</button><input type="number" data-q="${k}" value="${esc(String(x.q))}" min="0" step="any" inputmode="decimal" aria-label="Quantité"><button type="button" class="btn icon" data-p="${k}" aria-label="Plus">+</button></div>
+      <button type="button" class="btn icon" data-x="${k}" aria-label="Retirer">×</button></div>`).join(''):'<div class="muted">Rien pour l\'instant.</div>';};
+  const carte=a=>`<button type="button" class="csa" data-a="${esc(a.c)}"><b>${esc(a.d)}</b><span class="muted">${esc(a.c)}${a.u?' · '+esc(a.u):''}${a.f?' · '+esc(a.f):''}</span></button>`;
+  const chercher=()=>{const t=sansAcc(q.value).split(/\s+/).filter(Boolean);
+    if(!S.art.length){Rz.innerHTML='<div class="muted">La liste des articles n\'est pas encore importée par le bureau. Utilise « Article hors liste ».</div>';return;}
+    if(!t.length){const l=frequents(tid).slice(0,12);Rz.innerHTML=l.length?'<div class="muted">Les plus utilisés</div>'+l.map(carte).join(''):'';return;}
+    const l=[];for(const a of S.art){const h=a._h||(a._h=sansAcc(a.c+' '+a.d+' '+a.f));if(t.every(x=>h.indexOf(x)>=0)){l.push(a);if(l.length>=30)break;}}
+    Rz.innerHTML=l.length?l.map(carte).join(''):'<div class="muted">Aucun article trouvé. Utilise « Article hors liste ».</div>';};
+  peindre();chercher();q.addEventListener('input',chercher);q.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=Rz.querySelector('[data-a]');if(b)b.click();}});
+  Rz.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=artDe(b.dataset.a);if(!a)return;const x=st.l.find(l=>l.c===a.c);if(x)x.q=(Number(x.q)||0)+1;else st.l.push({c:a.c,d:a.d,u:a.u,q:1});st.modif=true;q.value='';chercher();peindre();});
+  L.addEventListener('click',e=>{const b=e.target.closest('[data-m],[data-p],[data-x]');if(!b)return;const k=Number(b.dataset.m||b.dataset.p||b.dataset.x);const x=st.l[k];if(!x)return;
+    if(b.dataset.x!==undefined)st.l.splice(k,1);else{const n=(Number(String(x.q).replace(',','.'))||0)+(b.dataset.p!==undefined?1:-1);x.q=Math.max(0,Math.round(n*1000)/1000);}st.modif=true;peindre();});
+  L.addEventListener('input',e=>{const t=e.target;if(t.dataset.q!==undefined)st.l[Number(t.dataset.q)].q=t.value;if(t.dataset.des!==undefined)st.l[Number(t.dataset.des)].d=t.value;if(t.dataset.u!==undefined)st.l[Number(t.dataset.u)].u=t.value;st.modif=true;});
+  f.querySelector('#cs-libre').onclick=()=>{st.l.push({c:'',d:'',u:'',q:1});st.modif=true;peindre();const x=L.querySelector(`[data-des="${st.l.length-1}"]`);if(x)x.focus();};
+  return peindre;
+}
 // Saisie des fournitures d'une intervention, pour un jour (téléphone du technicien ou bureau).
 function consoForm(iid){
   const i=S.I.find(x=>x.id===iid);if(!i)return;const me=myTech();
   const bureau=S.owner&&!S.apercu;if(!bureau&&(!me||isST(me)))return;
   const tid=bureau?'bureau':me.id;
   const d0=inDay(i,S.today)?S.today:(i.fin<S.today?i.fin:i.debut);
-  let lignes=[];let modif=false;
-  const charger=d=>{const x=consoDe(i.id,d,tid);lignes=x?(x.lignes||[]).map(l=>Object.assign({},l)):[];modif=false;};charger(d0);
+  const st={l:[],modif:false};
+  const charger=d=>{const x=consoDe(i.id,d,tid);st.l.splice(0,st.l.length,...(x?(x.lignes||[]).map(l=>Object.assign({},l)):[]));st.modif=false;};charger(d0);
   modal('Fournitures utilisées',`<p style="margin:0"><b>${esc(chName(i))}</b>${i.travaux?' · '+esc(i.travaux):''}</p>
-    <label class="fld" for="cs-d">Jour<input type="date" id="cs-d" name="date" value="${esc(d0)}"></label>
-    <div class="fld">Utilisé ce jour-là<div id="cs-l" class="csl"></div></div>
-    <div class="fld"><label for="cs-q">Ajouter un article</label><input type="text" id="cs-q" placeholder="Code ou nom : raccord 3/4, tube cuivre 18…" autocomplete="off" enterkeyhint="search"><div id="cs-r" class="csr"></div>
-      <button type="button" class="linkish" id="cs-libre" style="justify-self:start">+ Article hors liste</button></div>`,
+    <label class="fld" for="cs-d">Jour<input type="date" id="cs-d" name="date" value="${esc(d0)}"></label>${editeurHtml('Utilisé ce jour-là')}`,
     async f=>{const d=v(f,'date');if(!isIso(d))return 'Indique le jour.';
-      const ok=lignes.map(l=>({c:l.c||'',d:String(l.d||'').trim().slice(0,160),u:String(l.u||'').slice(0,12),q:Math.round((Number(String(l.q).replace(',','.'))||0)*1000)/1000})).filter(l=>l.d&&l.q>0);
+      const ok=lignesPropres(st.l).map(l=>({c:l.c,d:l.d,u:l.u,q:l.q}));
       const id=`${i.id}_${d}_${tid}`;const exist=consoDe(i.id,d,tid);
       if(!ok.length&&!exist)return 'Ajoute au moins un article.';
-      const data=ok.length?{interventionId:i.id,chantierId:i.chantierId||'',techId:tid,date:d,lignes:ok.slice(0,150),le:new Date().toISOString(),par:S.uid||'',parNom:bureau?'Bureau':me.nom}:null;
+      const data=ok.length?{interventionId:i.id,chantierId:i.chantierId||'',techId:tid,date:d,lignes:ok,le:new Date().toISOString(),par:S.uid||'',parNom:bureau?'Bureau':me.nom}:null;
       const r=await write(S.db.doc('conso/'+id),data,'rap');if(r)toast(data?'Fournitures enregistrées.':'Fournitures retirées.');return r?true:undefined;},
-    {submit:'Enregistrer',onReady:f=>{
-      const L=f.querySelector('#cs-l'),Rz=f.querySelector('#cs-r'),q=f.querySelector('#cs-q');
-      const peindre=()=>{L.innerHTML=lignes.length?lignes.map((l,k)=>`<div class="csx">${l.c?`<div class="csd"><b>${esc(l.d)}</b><span class="muted">${esc(l.c)}${l.u?' · '+esc(l.u):''}</span></div>`:`<div class="csd csd-l"><input type="text" data-des="${k}" value="${esc(l.d)}" maxlength="160" placeholder="Désignation"><input type="text" data-u="${k}" value="${esc(l.u||'')}" maxlength="12" placeholder="Unité" class="csu"></div>`}
-          <div class="csq"><button type="button" class="btn icon" data-m="${k}" aria-label="Moins">−</button><input type="number" data-q="${k}" value="${esc(String(l.q))}" min="0" step="any" inputmode="decimal" aria-label="Quantité"><button type="button" class="btn icon" data-p="${k}" aria-label="Plus">+</button></div>
-          <button type="button" class="btn icon" data-x="${k}" aria-label="Retirer">×</button></div>`).join(''):'<div class="muted">Rien pour l\'instant.</div>';};
-      const chercher=()=>{const t=sansAcc(q.value).split(/\s+/).filter(Boolean);let l;
-        if(!S.art.length){Rz.innerHTML='<div class="muted">La liste des articles n\'est pas encore importée par le bureau. Utilise « Article hors liste ».</div>';return;}
-        if(!t.length){l=frequents(tid).slice(0,12);Rz.innerHTML=l.length?'<div class="muted">Les plus utilisés</div>'+l.map(a=>`<button type="button" class="csa" data-a="${esc(a.c)}"><b>${esc(a.d)}</b><span class="muted">${esc(a.c)}${a.u?' · '+esc(a.u):''}</span></button>`).join(''):'';return;}
-        l=[];for(const a of S.art){const h=a._h||(a._h=sansAcc(a.c+' '+a.d+' '+a.f));if(t.every(x=>h.indexOf(x)>=0)){l.push(a);if(l.length>=30)break;}}
-        Rz.innerHTML=l.length?l.map(a=>`<button type="button" class="csa" data-a="${esc(a.c)}"><b>${esc(a.d)}</b><span class="muted">${esc(a.c)}${a.u?' · '+esc(a.u):''}${a.f?' · '+esc(a.f):''}</span></button>`).join(''):'<div class="muted">Aucun article trouvé. Utilise « Article hors liste ».</div>';};
-      peindre();chercher();q.addEventListener('input',chercher);q.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const b=Rz.querySelector('[data-a]');if(b)b.click();}});
-      Rz.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=artDe(b.dataset.a);if(!a)return;const x=lignes.find(l=>l.c===a.c);if(x)x.q=(Number(x.q)||0)+1;else lignes.push({c:a.c,d:a.d,u:a.u,q:1});modif=true;q.value='';chercher();peindre();});
-      L.addEventListener('click',e=>{const b=e.target.closest('[data-m],[data-p],[data-x]');if(!b)return;const k=Number(b.dataset.m||b.dataset.p||b.dataset.x);if(!lignes[k])return;
-        if(b.dataset.x!==undefined)lignes.splice(k,1);else{const n=(Number(lignes[k].q)||0)+(b.dataset.p!==undefined?1:-1);lignes[k].q=Math.max(0,Math.round(n*1000)/1000);}modif=true;peindre();});
-      L.addEventListener('input',e=>{const t=e.target;if(t.dataset.q!==undefined)lignes[Number(t.dataset.q)].q=t.value;if(t.dataset.des!==undefined)lignes[Number(t.dataset.des)].d=t.value;if(t.dataset.u!==undefined)lignes[Number(t.dataset.u)].u=t.value;modif=true;});
-      f.querySelector('#cs-libre').onclick=()=>{lignes.push({c:'',d:'',u:'',q:1});modif=true;peindre();const x=L.querySelector(`[data-des="${lignes.length-1}"]`);if(x)x.focus();};
-      f.elements.date.addEventListener('change',()=>{if(isIso(f.elements.date.value)&&(!modif||!lignes.length)){charger(f.elements.date.value);peindre();}});}});
+    {submit:'Enregistrer',onReady:f=>{const peindre=editeurLignes(f,st,tid);
+      f.elements.date.addEventListener('change',()=>{if(isIso(f.elements.date.value)&&(!st.modif||!st.l.length)){charger(f.elements.date.value);peindre();}});}});
 }
 
 // Volet d'une intervention : ce qui a été pris, jour par jour.
@@ -3605,6 +3613,180 @@ document.addEventListener('click',ev=>{
   if(t.hasAttribute('data-taux')){tauxForm();return;}
 });
 
+/* ---------- Matériel : demandes des techniciens, listes préparées par le bureau, fournitures prises ---------- */
+S.mat=[];S.matF='recue';S.fpF={p:'30',ch:'',t:''};
+const MAT_ST={recue:['Reçue','warn'],commandee:['Commandée','neutral'],prete:['Prête à récupérer','ok'],livree:['Livrée','neutral'],annulee:['Annulée','neutral']};
+const MAT_SUITE={recue:['commandee','prete','livree','annulee'],commandee:['prete','livree','annulee'],prete:['livree'],livree:[],annulee:[]};
+const MAT_BTN={commandee:'Commandée',prete:'Prête à récupérer',livree:'Livrée',annulee:'Refuser'};
+const matTag=s=>{const x=MAT_ST[s]||['?','neutral'];return `<b class="st ${x[1]}">${esc(x[0])}</b>`;};
+const matCh=m=>m.chantierId?((chById(m.chantierId)||{}).nom||'Chantier supprimé'):'Dépôt, sans chantier';
+const matLignes=l=>`<ul class="mtl">${(l||[]).map(x=>`<li><b>${esc(qteFr(x.q))}${x.u?' '+esc(x.u):''}</b> ${esc(x.d)}${x.c?` <span class="muted">${esc(x.c)}</span>`:''}</li>`).join('')}</ul>`;
+const matDate=x=>{const d=x?new Date(x):null;return d&&!isNaN(d)?d.toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+' à '+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'';};
+const actifsDem=()=>S.mat.filter(m=>m.type==='demande'&&m.statut==='recue');
+const pourMoi=m=>{const me=myTech();if(!me||m.type!=='liste')return false;const p=Array.isArray(m.pour)?m.pour:[];
+  return p.indexOf(me.id)>=0||(estChef()&&!!me.equipeId&&p.some(id=>(teById(id)||{}).equipeId===me.equipeId));};
+const listeFaite=m=>(m.lignes||[]).length>0&&m.lignes.every(l=>l.pris);
+// Pastille de l'onglet : demandes à traiter pour le bureau ; listes à prendre et matériel prêt pour un technicien.
+function nbMateriel(){if(S.owner&&!S.apercu)return actifsDem().length;const me=myTech();if(!me||isST(me))return 0;
+  return S.mat.filter(m=>(pourMoi(m)&&!listeFaite(m))||(m.type==='demande'&&m.de===me.id&&m.statut==='prete')).length;}
+// Chantiers proposés : ceux où le technicien travaille en ce moment d'abord, puis les autres en cours.
+function chantiersProposes(){const me=myTech();const d0=iso(addDays(parse(S.today),-14)),d1=iso(addDays(parse(S.today),30));
+  const miens=me&&!S.owner?S.I.filter(i=>assignedTo(i,me)&&i.fin>=d0&&i.debut<=d1).map(i=>i.chantierId).filter(Boolean):[];
+  const l=S.ch.filter(c=>c.statut!=='Terminé'||miens.indexOf(c.id)>=0).sort((a,b)=>(miens.indexOf(b.id)>=0)-(miens.indexOf(a.id)>=0)||String(a.nom).localeCompare(String(b.nom)));
+  return {l,miens};}
+function chOptions(sel,avecDepot){const {l,miens}=chantiersProposes();const today=S.I.find(i=>inDay(i,S.today)&&myTech()&&assignedTo(i,myTech()));const s=sel!==undefined?sel:(today?today.chantierId:'');
+  return `${avecDepot?`<option value="" ${s===''?'selected':''}>Dépôt, sans chantier</option>`:'<option value="">Choisir</option>'}${l.map(c=>`<option value="${esc(c.id)}" ${s===c.id?'selected':''}>${esc(c.nom)}${miens.indexOf(c.id)>=0?' (mes interventions)':''}</option>`).join('')}`;}
+
+// Demande de matériel d'un technicien au bureau (le bureau peut aussi la corriger).
+function demandeForm(m){
+  const me=myTech();const bureau=S.owner&&!S.apercu;if(!bureau&&(!me||isST(me)))return;
+  if(m&&!bureau&&(m.de!==me.id||m.statut!=='recue'))return;
+  const st={l:m?(m.lignes||[]).map(x=>Object.assign({},x)):[],modif:false};
+  const demain=iso(addDays(parse(S.today),1));
+  modal(m?'Modifier la demande de matériel':'Demander du matériel',`
+    <div class="two"><label class="fld" for="dm-c">Chantier<select id="dm-c" name="chantierId">${chOptions(m?m.chantierId||'':undefined,true)}</select></label><label class="fld" for="dm-d">Il me le faut pour le<input type="date" id="dm-d" name="pourLe" value="${esc(m?m.pourLe||'':demain)}"></label></div>
+    <label class="mt-c" for="dm-u"><input type="checkbox" id="dm-u" name="urgent" ${m&&m.urgent?'checked':''}> Urgent</label>
+    ${editeurHtml('Matériel demandé')}
+    <label class="fld" for="dm-n">Précisions<textarea id="dm-n" name="note" rows="2" maxlength="600" placeholder="Marque, dimension, à livrer sur le chantier ou à récupérer au dépôt…">${esc(m?m.note||'':'')}</textarea></label>`,
+    async f=>{const lignes=lignesPropres(st.l).map(l=>({c:l.c,d:l.d,u:l.u,q:l.q}));if(!lignes.length)return 'Ajoute au moins un article.';
+      const le=new Date().toISOString();const pourLe=v(f,'pourLe');if(pourLe&&!isIso(pourLe))return 'Date invalide.';
+      const o=Object.assign({},m?sansId(m):{type:'demande',de:me.id,deNom:me.nom,statut:'recue',le,historique:[{s:'recue',le,par:me.nom}]},{chantierId:v(f,'chantierId'),pourLe,urgent:f.elements.urgent.checked,note:v(f,'note'),lignes,maj:le});
+      const ok=await write(m?coll('materiel').doc(m.id):coll('materiel').doc(),o);if(ok)toast(m?'Demande modifiée.':'Demande envoyée au bureau.');return ok?true:undefined;},
+    {submit:m?'Enregistrer':'Envoyer au bureau',extra:m&&!bureau?'<button type="button" class="btn danger" id="dm-x">Annuler la demande</button>':'',onReady:f=>{editeurLignes(f,st,bureau?'bureau':me.id);
+      const x=f.querySelector('#dm-x');if(x)x.onclick=()=>confirmBox('Annuler la demande','Annuler cette demande de matériel ?','Annuler la demande',async()=>{const le=new Date().toISOString();
+        await write(coll('materiel').doc(m.id),Object.assign(sansId(m),{statut:'annulee',maj:le,historique:(m.historique||[]).concat([{s:'annulee',le,par:me.nom}])}));});}});
+}
+// Le bureau fait avancer une demande, avec un mot pour le technicien.
+function demandeStatut(m,s){
+  if(!S.owner||!MAT_ST[s])return;
+  modal(MAT_BTN[s]==='Refuser'?'Refuser la demande':'Demande : '+MAT_ST[s][0].toLowerCase(),`<p style="margin:0"><b>${esc(m.deNom||'')}</b> · ${esc(matCh(m))}</p>${matLignes(m.lignes)}
+    <label class="fld" for="ms-r">Message pour ${esc(m.deNom||'le technicien')} (facultatif)<input type="text" id="ms-r" name="reponse" maxlength="200" value="${esc(m.reponse||'')}" placeholder="${s==='prete'?'Ex. au dépôt, étagère 3, dès demain 7h':s==='commandee'?'Ex. livraison Cedeo jeudi':s==='annulee'?'Ex. on en a déjà sur le chantier':''}"></label>
+    <p class="muted" style="margin:0">Il reçoit une notification sur son téléphone.</p>`,
+    async f=>{const le=new Date().toISOString();const ok=await write(coll('materiel').doc(m.id),Object.assign(sansId(m),{statut:s,reponse:v(f,'reponse'),maj:le,historique:(m.historique||[]).concat([{s,le,par:'Bureau'}])}));
+      if(ok)toast('Demande mise à jour.');return ok?true:undefined;},{submit:MAT_BTN[s]});
+}
+// Liste de matériel préparée par le bureau pour un chantier, envoyée à un ou plusieurs gars.
+function listeForm(m){
+  if(!S.owner)return;const st={l:m?(m.lignes||[]).map(x=>Object.assign({},x)):[],modif:false};
+  const gens=techs().filter(t=>!isST(t));const pour=m&&Array.isArray(m.pour)?m.pour:[];
+  modal(m?'Modifier la liste de matériel':'Nouvelle liste de matériel',`
+    <div class="two"><label class="fld" for="ls-c">Chantier<select id="ls-c" name="chantierId">${chOptions(m?m.chantierId||'':'',true)}</select></label><label class="fld" for="ls-d">Pour le<input type="date" id="ls-d" name="pourLe" value="${esc(m?m.pourLe||'':'')}"></label></div>
+    <label class="fld" for="ls-t">Titre<input type="text" id="ls-t" name="titre" maxlength="120" value="${esc(m?m.titre||'':'')}" placeholder="Ex. Matériel chaufferie, à charger lundi"></label>
+    <div class="fld">À qui l'envoyer<div class="tchk">${gens.map(t=>`<label style="--c:${eqColor(t.equipeId)}" for="lp-${esc(t.id)}"><input type="checkbox" id="lp-${esc(t.id)}" name="lp" value="${esc(t.id)}" ${pour.indexOf(t.id)>=0?'checked':''}><span>${esc(t.nom)}</span></label>`).join('')}</div></div>
+    ${editeurHtml('Matériel de la liste')}
+    <label class="fld" for="ls-n">Consignes<textarea id="ls-n" name="note" rows="2" maxlength="600" placeholder="Ex. à prendre au dépôt, le reste est livré sur place">${esc(m?m.note||'':'')}</textarea></label>
+    ${m?'<label class="mt-c" for="ls-r"><input type="checkbox" id="ls-r" name="renvoi"> Prévenir à nouveau les destinataires</label>':''}`,
+    async f=>{const lignes=lignesPropres(st.l).map(l=>{const a=m&&(m.lignes||[]).find(x=>x.c===l.c&&x.d===l.d);return Object.assign({c:l.c,d:l.d,u:l.u,q:l.q},a&&a.pris?{pris:true,prisPar:a.prisPar||'',prisLe:a.prisLe||''}:{});});
+      if(!lignes.length)return 'Ajoute au moins un article.';const ids=[].slice.call(f.querySelectorAll('input[name="lp"]:checked')).map(c=>c.value);if(!ids.length)return 'Choisis à qui envoyer la liste.';
+      const pourLe=v(f,'pourLe');if(pourLe&&!isIso(pourLe))return 'Date invalide.';const le=new Date().toISOString();const cid=v(f,'chantierId');
+      const o=Object.assign({},m?sansId(m):{type:'liste',de:'bureau',deNom:'Bureau',le},{chantierId:cid,titre:v(f,'titre')||('Matériel '+(cid?(chById(cid)||{}).nom||'':'')).trim(),pour:ids,pourLe,note:v(f,'note'),lignes,maj:le});
+      if(!m||(f.elements.renvoi&&f.elements.renvoi.checked))o.envoyeLe=le;o.statut=lignes.every(l=>l.pris)?'prise':'envoyee';
+      const ok=await write(m?coll('materiel').doc(m.id):coll('materiel').doc(),o);if(ok)toast(m?'Liste modifiée.':'Liste envoyée.');return ok?true:undefined;},
+    {submit:m?'Enregistrer':'Envoyer la liste',extra:m?'<button type="button" class="btn danger" id="ls-x">Supprimer</button>':'',onReady:f=>{editeurLignes(f,st,'bureau');
+      const x=f.querySelector('#ls-x');if(x)x.onclick=()=>confirmBox('Supprimer la liste',`Supprimer la liste « ${esc(m.titre||'')} » ?`,'Supprimer',async()=>{await write(coll('materiel').doc(m.id),null);});}});
+}
+// Le technicien coche ce qu'il a pris.
+async function listeCocher(id,k,tout){
+  const m=S.mat.find(x=>x.id===id);const me=myTech();if(!m||!me)return;
+  const lignes=(m.lignes||[]).map((l,j)=>{const on=tout?true:j===k?!l.pris:!!l.pris;const x=Object.assign({},l);if(on&&!l.pris){x.pris=true;x.prisPar=me.nom;x.prisLe=new Date().toISOString();}else if(!on){delete x.pris;delete x.prisPar;delete x.prisLe;}return x;});
+  await write(coll('materiel').doc(id),Object.assign(sansId(m),{lignes,statut:lignes.every(l=>l.pris)?'prise':'envoyee'}));
+}
+// Fournitures ajoutées par le bureau, sur un chantier, avec ou sans intervention.
+function consoBureauForm(cid0){
+  if(!S.owner)return;const st={l:[],modif:false};
+  const idDe=(cid,d,iid)=>iid?`${iid}_${d}_bureau`:`ch-${cid}_${d}_bureau`;
+  modal('Ajouter des fournitures',`<div class="two"><label class="fld" for="cb-c">Chantier<select id="cb-c" name="chantierId">${chOptions(cid0||'',false)}</select></label><label class="fld" for="cb-d">Jour<input type="date" id="cb-d" name="date" value="${esc(S.today)}"></label></div>
+    <label class="fld" for="cb-i">Intervention<select id="cb-i" name="iid"></select></label>${editeurHtml('Fournitures prises')}`,
+    async f=>{const cid=v(f,'chantierId'),d=v(f,'date'),iid=v(f,'iid');if(!cid)return 'Choisis le chantier.';if(!isIso(d))return 'Indique le jour.';
+      const lignes=lignesPropres(st.l).map(l=>({c:l.c,d:l.d,u:l.u,q:l.q}));const id=idDe(cid,d,iid);const exist=S.cs.find(x=>x.id===id);
+      if(!lignes.length&&!exist)return 'Ajoute au moins un article.';
+      const ok=await write(S.db.doc('conso/'+id),lignes.length?{interventionId:iid,chantierId:cid,techId:'bureau',date:d,lignes,le:new Date().toISOString(),par:S.uid||'',parNom:'Bureau'}:null,'plan');
+      if(ok)toast('Fournitures enregistrées.');return ok?true:undefined;},
+    {submit:'Enregistrer',onReady:f=>{const peindre=editeurLignes(f,st,'bureau');const sel=f.elements.iid;
+      const charger=()=>{const cid=f.elements.chantierId.value,d=f.elements.date.value;const its=S.I.filter(i=>i.chantierId===cid&&isIso(d)&&inDay(i,d));
+        const cur=sel.value;sel.innerHTML='<option value="">Sans intervention</option>'+its.map(i=>`<option value="${esc(i.id)}">${esc(i.travaux||'Intervention')} ${eqName(teamOf(i))?' · '+esc(eqName(teamOf(i))):''}</option>`).join('');if([...sel.options].some(o=>o.value===cur))sel.value=cur;
+        if(!st.modif||!st.l.length){const x=cid&&isIso(d)?S.cs.find(y=>y.id===idDe(cid,d,sel.value)):null;st.l.splice(0,st.l.length,...(x?(x.lignes||[]).map(l=>Object.assign({},l)):[]));st.modif=false;peindre();}};
+      f.elements.chantierId.addEventListener('change',charger);f.elements.date.addEventListener('change',charger);sel.addEventListener('change',charger);charger();}});
+}
+
+/* Onglet Matériel */
+function drawMateriel(){return S.owner&&!S.apercu?materielBureau():materielTech();}
+function demCarte(m,bureau){
+  const me=myTech();const h=(m.historique||[]).slice(-1)[0];
+  const act=bureau?(MAT_SUITE[m.statut]||[]).map(s=>`<button class="btn ${s==='annulee'?'':'primary'}" type="button" data-mat-st="${esc(m.id)}:${s}">${MAT_BTN[s]}</button>`).join('')+(['recue','commandee'].indexOf(m.statut)>=0?`<button class="linkish" type="button" data-mat-dem="${esc(m.id)}">Modifier</button>`:'')
+    :(m.statut==='recue'?`<button class="btn" type="button" data-mat-dem="${esc(m.id)}">Modifier ou annuler</button>`:['prete','commandee'].indexOf(m.statut)>=0?`<button class="btn ${m.statut==='prete'?'primary':''}" type="button" data-mat-recu="${esc(m.id)}">J'ai récupéré le matériel</button>`:'');
+  return `<article class="mtc ${m.urgent&&['recue','commandee'].indexOf(m.statut)>=0?'urg':''}"><div class="mth"><div><b>${esc(bureau?(m.deNom||'?'):matCh(m))}</b>${bureau?`<div class="muted">${esc(matCh(m))}</div>`:''}</div><div class="row" style="gap:6px;align-items:center">${m.urgent?'<b class="st bad">Urgent</b>':''}${matTag(m.statut)}</div></div>
+    <div class="muted">Demandé le ${esc(matDate(m.le))}${m.pourLe?` · pour le <b>${esc(fmtIso(m.pourLe))}</b>`:''}${h&&h.s!=='recue'?` · ${esc((MAT_ST[h.s]||[''])[0].toLowerCase())} le ${esc(matDate(h.le))}`:''}</div>
+    ${matLignes(m.lignes)}${m.note?`<p class="mtn">${esc(m.note)}</p>`:''}${m.reponse?`<p class="mtr"><b>Bureau :</b> ${esc(m.reponse)}</p>`:''}
+    ${act?`<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">${act}</div>`:''}</article>`;
+}
+function listeCarte(m,bureau){
+  const l=m.lignes||[];const n=l.filter(x=>x.pris).length;const pour=(m.pour||[]).map(id=>(teById(id)||{nom:'?'}).nom).join(', ');
+  return `<article class="mtc"><div class="mth"><div><b>${esc(m.titre||'Liste de matériel')}</b><div class="muted">${esc(matCh(m))}${bureau?' · pour '+esc(pour):''}</div></div><div>${n===l.length&&l.length?'<b class="st ok">Tout est pris</b>':`<b class="st ${n?'warn':'neutral'}">${n} / ${l.length} pris</b>`}</div></div>
+    <div class="muted">${bureau?'Envoyée le '+esc(matDate(m.envoyeLe||m.le)):'Du bureau, le '+esc(matDate(m.envoyeLe||m.le))}${m.pourLe?` · pour le <b>${esc(fmtIso(m.pourLe))}</b>`:''}</div>
+    ${m.note?`<p class="mtn">${esc(m.note)}</p>`:''}
+    <div class="mtk">${l.map((x,k)=>bureau?`<div class="${x.pris?'pris':''}"><span class="ck" aria-hidden="true">${x.pris?'✓':''}</span><span><b>${esc(qteFr(x.q))}${x.u?' '+esc(x.u):''}</b> ${esc(x.d)}${x.pris&&x.prisPar?` <span class="muted">pris par ${esc(x.prisPar)}</span>`:''}</span></div>`
+      :`<label class="${x.pris?'pris':''}" for="mk-${esc(m.id)}-${k}"><input type="checkbox" id="mk-${esc(m.id)}-${k}" data-mat-ck="${esc(m.id)}:${k}" ${x.pris?'checked':''}><span><b>${esc(qteFr(x.q))}${x.u?' '+esc(x.u):''}</b> ${esc(x.d)}${x.c?` <span class="muted">${esc(x.c)}</span>`:''}</span></label>`).join('')}</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap">${bureau?`<button class="btn" type="button" data-mat-liste="${esc(m.id)}">Modifier</button>`:n<l.length?`<button class="btn primary" type="button" data-mat-tout="${esc(m.id)}">Tout est pris</button>`:''}</div></article>`;
+}
+function materielTech(){
+  const me=myTech();if(!me||isST(me))return '<div class="empty">Rien ici.</div>';
+  const listes=S.mat.filter(pourMoi).sort((a,b)=>listeFaite(a)-listeFaite(b)||String(b.envoyeLe||b.le).localeCompare(String(a.envoyeLe||a.le)));
+  const vieux=iso(addDays(parse(S.today),-30));
+  const dems=S.mat.filter(m=>m.type==='demande'&&m.de===me.id).filter(m=>['livree','annulee'].indexOf(m.statut)<0||String(m.maj||m.le).slice(0,10)>=vieux)
+    .sort((a,b)=>(['livree','annulee'].indexOf(a.statut)>=0)-(['livree','annulee'].indexOf(b.statut)>=0)||String(b.le).localeCompare(String(a.le)));
+  const enCours=listes.filter(m=>!listeFaite(m)),finies=listes.filter(listeFaite).slice(0,5);
+  return `<div class="mtop"><h2 style="margin:0">Matériel</h2><button class="btn primary" type="button" data-mat-dem="">+ Demander du matériel</button></div>
+    ${enCours.length?`<div class="sec">Listes du bureau pour toi</div><div class="mtg">${enCours.map(m=>listeCarte(m,false)).join('')}</div>`:''}
+    <div class="sec">Mes demandes</div>${dems.length?`<div class="mtg">${dems.map(m=>demCarte(m,false)).join('')}</div>`:'<div class="empty" style="padding:18px">Aucune demande. Il te manque quelque chose ? Fais une demande au bureau : elle arrive tout de suite.</div>'}
+    ${finies.length?`<div class="sec">Listes terminées</div><div class="mtg">${finies.map(m=>listeCarte(m,false)).join('')}</div>`:''}`;
+}
+function materielBureau(){
+  const F=[['recue','À traiter'],['commandee','Commandées'],['prete','Prêtes'],['fini','Terminées']];
+  const passe=(m,k)=>m.type==='demande'&&(k==='fini'?['livree','annulee'].indexOf(m.statut)>=0:m.statut===k);
+  const dems=S.mat.filter(m=>passe(m,S.matF)).sort((a,b)=>S.matF==='fini'?String(b.maj||b.le).localeCompare(String(a.maj||a.le)):(b.urgent?1:0)-(a.urgent?1:0)||String(a.pourLe||'9').localeCompare(String(b.pourLe||'9'))||String(a.le).localeCompare(String(b.le)));
+  const listes=S.mat.filter(m=>m.type==='liste').sort((a,b)=>listeFaite(a)-listeFaite(b)||String(b.envoyeLe||b.le).localeCompare(String(a.envoyeLe||a.le)));
+  return `<section class="box wide"><div class="box-h"><h2>Demandes des techniciens</h2></div>
+      <div class="ent-f">${F.map(([k,l])=>{const n=S.mat.filter(m=>passe(m,k)).length;return `<button type="button" class="ent-fb" data-mat-f="${k}" aria-pressed="${S.matF===k}">${l} <span>${n}</span></button>`;}).join('')}</div>
+      ${dems.length?`<div class="mtg">${dems.slice(0,S.matF==='fini'?40:200).map(m=>demCarte(m,true)).join('')}</div>`:`<div class="muted mt-p">${S.matF==='recue'?'Aucune demande à traiter.':'Rien dans ce filtre.'}</div>`}</section>
+    <section class="box wide"><div class="box-h"><h2>Listes de matériel</h2><button class="btn primary" type="button" data-mat-liste="">+ Nouvelle liste</button></div>
+      ${listes.length?`<div class="mtg">${listes.slice(0,60).map(m=>listeCarte(m,true)).join('')}</div>`:'<div class="muted mt-p">Prépare une liste pour un chantier et envoie-la à un technicien ou un chef : il la reçoit sur son téléphone et coche ce qu\'il prend.</div>'}</section>
+    ${fourniPrisesHtml()}`;
+}
+// Vue du bureau : toutes les fournitures notées sur les chantiers, filtrables.
+function fourniPrisesHtml(){
+  const F=S.fpF;const d0=F.p==='mois'?iso(parse(S.today)).slice(0,7)+'-01':iso(addDays(parse(S.today),-Number(F.p||30)));
+  const l=S.cs.filter(x=>x.date>=d0&&(!F.ch||x.chantierId===F.ch)&&(!F.t||x.techId===F.t)).sort((a,b)=>b.date.localeCompare(a.date)||String(b.le).localeCompare(String(a.le)));
+  const prix=x=>(x.lignes||[]).reduce((s,g)=>{const p=g.c&&S.prix[g.c];return s+(p&&p[0]!=null?Number(p[0])*g.q:0);},0);
+  const tot=l.reduce((s,x)=>s+prix(x),0);const chs=S.ch.filter(c=>S.cs.some(x=>x.chantierId===c.id)).sort((a,b)=>String(a.nom).localeCompare(String(b.nom)));
+  const qui=x=>x.techId==='bureau'?'Bureau':(teById(x.techId)||{nom:'?'}).nom;const gens=techs().filter(t=>!isST(t)&&S.cs.some(x=>x.techId===t.id));
+  return `<section class="box wide"><div class="box-h"><h2>Fournitures prises sur les chantiers</h2><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" data-cb-add>+ Ajouter des fournitures</button><button class="btn" type="button" data-conso-csv>Exporter le mois</button></div></div>
+    <div class="row mt-p" style="gap:8px;flex-wrap:wrap">
+      <select data-fp="p" aria-label="Période">${[['7','7 derniers jours'],['30','30 derniers jours'],['90','3 derniers mois'],['mois','Ce mois-ci']].map(([k,t])=>`<option value="${k}" ${F.p===k?'selected':''}>${t}</option>`).join('')}</select>
+      <select data-fp="ch" aria-label="Chantier"><option value="">Tous les chantiers</option>${chs.map(c=>`<option value="${esc(c.id)}" ${F.ch===c.id?'selected':''}>${esc(c.nom)}</option>`).join('')}</select>
+      <select data-fp="t" aria-label="Technicien"><option value="">Tout le monde</option><option value="bureau" ${F.t==='bureau'?'selected':''}>Bureau</option>${gens.map(t=>`<option value="${esc(t.id)}" ${F.t===t.id?'selected':''}>${esc(t.nom)}</option>`).join('')}</select></div>
+    <div class="tblw"><table class="tbl"><thead><tr><th>Jour</th><th>Chantier</th><th>Saisi par</th><th>Fournitures</th><th class="num">Coût achat</th></tr></thead><tbody>
+      ${l.slice(0,300).map(x=>{const i=S.I.find(y=>y.id===x.interventionId);const c=prix(x);return `<tr><td>${esc(fmtShort(x.date))}</td><td><b>${esc(x.chantierId?((chById(x.chantierId)||{}).nom||'Chantier supprimé'):(i?chName(i):''))}</b>${i&&i.travaux?`<div class="muted">${esc(i.travaux)}</div>`:''}</td><td>${esc(qui(x))}</td><td>${(x.lignes||[]).map(g=>`<div><b>${esc(qteFr(g.q))}${g.u?' '+esc(g.u):''}</b> ${esc(g.d)}</div>`).join('')}</td><td class="num">${c?eur(c):'<span class="muted">-</span>'}</td></tr>`;}).join('')||'<tr><td colspan="5" class="muted">Aucune fourniture notée sur cette période.</td></tr>'}
+    </tbody>${l.length?`<tfoot><tr><td colspan="4"><b>${l.length} saisie${l.length>1?'s':''}</b></td><td class="num"><b>${eur(tot)}</b></td></tr></tfoot>`:''}</table></div>
+    <p class="muted mt-p">Coût au prix d'achat de la liste Batigest, pour les articles qui en ont un.</p></section>`;
+}
+
+document.addEventListener('click',ev=>{
+  const t=ev.target.closest&&ev.target.closest('[data-mat-dem],[data-mat-st],[data-mat-liste],[data-mat-tout],[data-mat-recu],[data-mat-f],[data-cb-add]');if(!t)return;
+  if(t.hasAttribute('data-mat-dem')){demandeForm(t.dataset.matDem?S.mat.find(x=>x.id===t.dataset.matDem):null);return;}
+  if(t.dataset.matSt){const [id,s]=t.dataset.matSt.split(':');const m=S.mat.find(x=>x.id===id);if(m)demandeStatut(m,s);return;}
+  if(t.hasAttribute('data-mat-liste')){listeForm(t.dataset.matListe?S.mat.find(x=>x.id===t.dataset.matListe):null);return;}
+  if(t.dataset.matTout){listeCocher(t.dataset.matTout,-1,true);return;}
+  if(t.dataset.matRecu){const m=S.mat.find(x=>x.id===t.dataset.matRecu);const me=myTech();if(!m||!me)return;const le=new Date().toISOString();
+    write(coll('materiel').doc(m.id),Object.assign(sansId(m),{statut:'livree',maj:le,historique:(m.historique||[]).concat([{s:'livree',le,par:me.nom}])})).then(ok=>{if(ok)toast('C\'est noté.');});return;}
+  if(t.dataset.matF){S.matF=t.dataset.matF;render();return;}
+  if(t.hasAttribute('data-cb-add')){consoBureauForm(S.fpF.ch);return;}
+});
+document.addEventListener('change',ev=>{
+  const c=ev.target.closest&&ev.target.closest('[data-mat-ck]');if(c){const [id,k]=c.dataset.matCk.split(':');listeCocher(id,Number(k),false);return;}
+  const s=ev.target.closest&&ev.target.closest('[data-fp]');if(s){S.fpF[s.dataset.fp]=s.value;render();}
+});
+
 /* ---------- Aperçu : voir l'appli comme un sous-traitant ---------- */
 function apercuDebut(id){const t=teById(id);if(!t||!S.owner)return;closeDrawer();closeModal();S.apercu=id;S.owner=false;S.view='moi';S.apercuRetour=isST(t)?'soustraitants':'bureau';
   setNotice('apercu',`<span>Aperçu : tu vois l'appli comme <b>${esc(t.nom)}</b>. Ce que tu fais ici est enregistré pour de vrai.</span><button class="btn primary" type="button" data-apercu-fin>Quitter l'aperçu</button>`);
@@ -3728,6 +3910,15 @@ details.orig{font-size:13px;color:var(--muted);margin:2px 0 6px}
 .vj{border:1px solid var(--line);border-radius:10px;padding:10px;display:grid;gap:8px;background:var(--surface)}.vj-h{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .vj-g{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}.vj-g label{display:grid;gap:3px;font-size:12px;color:var(--muted);min-width:0}.vj-g input{width:100%;text-align:center;padding-left:2px;padding-right:2px}.vj-g .vj-tot{font-weight:700}
 .vj-r{font-size:13px;min-height:0}.vj-r.warn{color:var(--warn);font-weight:600}
+.mtop{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 6px}
+.mtg{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.mtc{display:grid;gap:8px;align-content:start;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.mtc.urg{border-left:4px solid var(--bad)}
+.mth{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.mth b{font-size:15px}
+.mtl{margin:0;padding:0 0 0 18px;display:grid;gap:3px;font-size:14px}.mtn{margin:0;font-size:14px;white-space:pre-wrap}.mtr{margin:0;font-size:14px;padding:6px 9px;border-radius:8px;background:color-mix(in srgb,var(--ok) 10%,transparent)}
+.mtk{display:grid;gap:4px}.mtk>label,.mtk>div{display:flex;gap:10px;align-items:flex-start;padding:7px 9px;border:1px solid var(--line);border-radius:9px;font-size:14px}.mtk>label{cursor:pointer}.mtk input{width:20px;height:20px;flex:none;margin:0}
+.mtk .pris{opacity:.6}.mtk .pris b{text-decoration:line-through}.mtk .ck{width:18px;flex:none;color:var(--ok);font-weight:800}
+.box>.mtg,.box>.ent-f,.box>.mt-p{margin:12px 14px}.box>.ent-f{margin-bottom:0}
+.mt-c{display:flex;gap:8px;align-items:center;font-weight:600}.mt-c input{width:18px;height:18px}
 `;document.head.appendChild(st);})();
 
 /*@ENTRETIENS-FIN*/
@@ -3832,7 +4023,8 @@ async function start(){
   sub('plans',a=>{S.pl=a.filter(x=>str(x.chantierId)&&str(x.fichier));majDrawerCh();});
   sub('articles',a=>{majArticles(a);});
   sub('couts',a=>{majCouts(a);majDrawerCh();});
-  sub('conso',a=>{S.cs=a.filter(x=>str(x.interventionId)&&isIso(x.date)&&Array.isArray(x.lignes));majDrawerCh();});
+  sub('conso',a=>{S.cs=a.filter(x=>(str(x.interventionId)||str(x.chantierId))&&isIso(x.date)&&Array.isArray(x.lignes));majDrawerCh();});
+  sub('materiel',a=>{S.mat=a.filter(x=>x&&(x.type==='demande'||x.type==='liste')&&Array.isArray(x.lignes));});
   sub('presences',a=>{S.pr=a.filter(x=>str(x.techId)&&str(x.interventionId)&&isIso(x.date));prRelancer();});
   sub('observations',a=>{S.ob=a.filter(x=>str(x.chantierId)&&str(x.planId));majDrawerCh();});
   sub('receptions',a=>{const m={};a.forEach(x=>{m[x.id]=x;});S.rc=m;majDrawerCh();});
