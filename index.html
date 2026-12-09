@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="8b9ed98b4d28">
+<meta name="atlas-version" content="8cc2a6e19e92">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -356,7 +356,9 @@ const ENTREES={'bureau':'Accès bureau','techniciens':'Accès techniciens','sous
 try{if(new URLSearchParams(location.search).has('maj'))history.replaceState(null,'',location.pathname+location.hash);}catch(e){}
 let ENTREE='';try{const q=new URLSearchParams(location.search).get('acces');if(q&&ENTREES[q]){localStorage.setItem('atlas-entree',q);history.replaceState(null,'',location.pathname);}ENTREE=localStorage.getItem('atlas-entree')||'';if(!ENTREES[ENTREE])ENTREE='';}catch(e){}
 const MODELE=/iPhone/.test(UA)?'iPhone':/iPad/.test(UA)?'iPad':/Android/.test(UA)?(((/;\s*([^;)]+?)\s+Build\//.exec(UA))||[])[1]||'Android'):/Windows/.test(UA)?'PC Windows':/Mac/.test(UA)?'Mac':'Navigateur';
+const SANS_ATTENTE={sync:1,putMany:1,put:1,del:1,moi:1,getPhoto:1,uploadPhoto:1,deletePhoto:1,valider:1,info:1,etatNotif:1,testNotif:1,reglerNotif:1,enregistrerPush:1,deconnecter:1,lireInfo:1,lireMorceau:1,uploadDebut:1,uploadMorceau:1,upload:1,uploadDoc:1,traduire:1,versFrancais:1,demanderCode:1,verifierCode:1,demanderAcces:1,etatAcces:1,marquerVu:1};
 function rpc(fn){const args=[].slice.call(arguments,1);
+  if(!SANS_ATTENTE[fn]&&typeof outbox!=='undefined'&&outbox.length)return flush().then(()=>rpc.apply(null,[fn].concat(args)));
   const fail=e=>{const err=e instanceof Error?e:new Error(String(e&&e.message||e));if(/session/.test(String(err.message))&&ME)perdu();throw err;};
   if(CFG.api)return fetch(CFG.api,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:fn,args:args})})
     .then(r=>{if(!r.ok)throw new Error('hors ligne');return r.json();},()=>{throw new Error('hors ligne');})
@@ -757,10 +759,12 @@ const snap=docs=>{const d=(docs||[]).map(x=>({id:x.id,exists:true,data:()=>x.dat
   return {docs:d,size:d.length,empty:!d.length,metadata:{fromCache:false,hasPendingWrites:false},docChanges:()=>[]};};
 function emit(col){const c=store.cols[col]||{docs:[]};(listeners[col]||[]).slice().forEach(f=>{try{f(snap(c.docs));}catch(e){console.error(e);}});}
 function apply(res,local){
-  if(!res||res.same){if(res&&res.v)store.v=res.v;return;}
+  if(!res||res.same){if(res&&res.v&&res.v>=store.v)store.v=res.v;return;}
+  if(!local&&store.loaded&&Number(res.v)<store.v)return;
   let rows=[];try{rows=JSON.parse(res.docs||'[]');}catch(e){return;}
   if(!local&&token&&typeof res.docs==='string')LS.set(CK,JSON.stringify({k:token.slice(0,16),v:res.v,docs:res.docs}));
   const by={};rows.forEach(r=>{let d=null;try{d=JSON.parse(r[2]);}catch(e){}if(d&&typeof d==='object')(by[r[0]]=by[r[0]]||[]).push({id:r[1],data:d});});
+  recouvrir(by);
   const keys=new Set(Object.keys(by).concat(Object.keys(store.cols)).concat(Object.keys(listeners)));
   store.v=res.v;const first=!store.loaded;store.loaded=true;
   keys.forEach(col=>{const docs=(by[col]||[]).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);const sig=JSON.stringify(docs);
@@ -790,8 +794,48 @@ function sync(force){
   syncing=rpc('sync',force?-1:store.v,token).then(apply).catch(()=>offline(true)).finally(()=>{syncing=null;if(again){again=false;sync();}});
   return syncing;
 }
+/* File d'envoi : chaque enregistrement s'affiche tout de suite, puis part au serveur en arrière-plan
+   (plusieurs d'un coup), et reste gardé sur le téléphone tant qu'il n'est pas parti (pas de réseau). */
+const OUT_K='atlas-envoi';var outbox=[],outN=0,flushing=null,flushT=0;
+try{const o=JSON.parse(LS.get(OUT_K)||'null');if(o&&token&&o.k===token.slice(0,16)&&Array.isArray(o.ops))outbox=o.ops.filter(x=>x&&typeof x.p==='string');outbox.forEach(x=>{delete x.f;});outN=outbox.reduce((m,x)=>Math.max(m,x.id||0),0);}catch(e){}
+function saveOut(){LS.set(OUT_K,outbox.length&&token?JSON.stringify({k:token.slice(0,16),ops:outbox}):'');}
+const coupe=p=>{const s=p.split('/');return [s.slice(0,-1).join('/'),s[s.length-1]];};
+function poser(l,id,j){const k=l.findIndex(x=>x.id===id);if(j===null){if(k>=0)l.splice(k,1);return;}let d=null;try{d=JSON.parse(j);}catch(e){return;}if(k>=0)l[k]={id,data:d};else l.push({id,data:d});}
+function recouvrir(by){outbox.forEach(op=>{const [col,id]=coupe(op.p);poser(by[col]=by[col]||[],id,op.j);});}
+function enFile(path,j){
+  const n=!!window.__atlasNotif;window.__atlasNotif=false;
+  const prev=outbox.find(o=>o.p===path&&!o.f);if(prev){prev.j=j;prev.n=prev.n||n;}else outbox.push({id:++outN,p:path,j,n});
+  saveOut();
+  const [col,id]=coupe(path);const c=store.cols[col]||{docs:[]};const docs=c.docs.slice();poser(docs,id,j);docs.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+  store.cols[col]={sig:JSON.stringify(docs),docs};emit(col);
+  clearTimeout(flushT);flushT=setTimeout(()=>flush().catch(()=>{}),120);majAttente();
+}
+async function envoyerUnParUn(lot){const res={errs:[]};let last=null;
+  for(let i=0;i<lot.length;i++){const o=lot[i];try{last=await rpc(o.j===null?'del':'put',o.p,...(o.j===null?[token,o.n]:[o.j,token,o.n]));}catch(e){if(/hors ligne/.test(clean(e)))throw e;res.errs.push({i,e:clean(e)});}}
+  return Object.assign(last||{same:true},{errs:res.errs});}
+function flush(){
+  if(flushing)return flushing;if(!outbox.length||!token)return Promise.resolve();
+  flushing=(async()=>{try{
+    while(outbox.length){const lot=outbox.slice(0,40);lot.forEach(o=>{o.f=1;});let res;
+      try{res=await rpc('putMany',lot.map(o=>({p:o.p,j:o.j,n:o.n})),token);}
+      catch(e){if(clean(e)==='fonction'){try{res=await envoyerUnParUn(lot);}catch(x){lot.forEach(o=>{delete o.f;});throw x;}}else{lot.forEach(o=>{delete o.f;});throw e;}}
+      const ids=new Set(lot.map(o=>o.id));outbox=outbox.filter(o=>!ids.has(o.id));saveOut();
+      apply(res);
+      const refus=res.errs||[];if(refus.length)toast((refus.length>1?refus.length+' modifications refusées. ':'Modification refusée. ')+msg(refus[0].e));
+    }
+    offline(false);}
+  catch(e){if(/hors ligne/.test(clean(e)))offline(true);throw e;}
+  finally{flushing=null;majAttente();}})();
+  return flushing;
+}
+function majAttente(){const b=document.getElementById('ab-s');if(b)b.classList.toggle('spin',!!(flushing||syncing));
+  if(offEl)offEl.textContent=outbox.length?`Pas de réseau : ${outbox.length} modification${outbox.length>1?'s gardées':' gardée'} sur ce téléphone. Envoi dès que le réseau revient.`:'Pas de connexion avec le planning. Les changements reviendront dès que le réseau revient.';}
+window.__atlasAttente=p=>outbox.some(o=>o.p===p);
+window.__atlasEnvoi=()=>flush();
+window.addEventListener('online',()=>{flush().catch(()=>{});});
+setInterval(()=>{if(outbox.length&&!flushing)flush().catch(()=>{});},20000);
 let offEl=null;
-function offline(on){if(on&&!offEl){offEl=document.createElement('div');offEl.id='atlas-off';offEl.textContent='Pas de connexion avec le planning. Les changements reviendront dès que le réseau revient.';document.body.appendChild(offEl);}if(!on&&offEl){offEl.remove();offEl=null;}}
+function offline(on){if(on&&!offEl){offEl=document.createElement('div');offEl.id='atlas-off';document.body.appendChild(offEl);majAttente();}if(!on&&offEl){offEl.remove();offEl=null;}}
 setInterval(()=>{if(document.visibilityState==='visible'&&store.loaded)sync();},15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&store.loaded)sync();});
 const okPath=(p,even)=>{const s=String(p).split('/');return s.length%2===(even?0:1)&&s.every(x=>/^[A-Za-z0-9_.-]{1,160}$/.test(x));};
@@ -799,9 +843,9 @@ function dbErr(e){const m=clean(e);return {code:m==='droits'||/invalide/i.test(m
 function docRef(p){
   if(!okPath(p,true))throw new TypeError('chemin de document invalide : '+p);
   return {id:p.split('/').pop(),path:p,
-    set:async d=>{const n=!!window.__atlasNotif;window.__atlasNotif=false;try{apply(await rpc('put',p,JSON.stringify(d),token,n));}catch(e){throw dbErr(e);}},
+    set:async d=>{const j=JSON.stringify(d);if(j.length>45000)throw {code:'invalid_argument',message:'Fiche trop volumineuse.'};enFile(p,j);},
     update:async()=>{throw {code:'invalid_argument',message:'non disponible'};},
-    delete:async()=>{const n=!!window.__atlasNotif;window.__atlasNotif=false;try{apply(await rpc('del',p,token,n));}catch(e){throw dbErr(e);}},
+    delete:async()=>{enFile(p,null);},
     get:async()=>{const col=p.split('/').slice(0,-1).join('/');const c=store.cols[col];const d=c&&c.docs.find(x=>x.id===p.split('/').pop());return {id:p.split('/').pop(),exists:!!d,data:()=>d&&d.data,metadata:{fromCache:false,hasPendingWrites:false}};},
     collection:sub=>collection(p+'/'+sub)};
 }
@@ -989,13 +1033,14 @@ function recompute(){
   }));
   R.sort((a,b)=>a.date.localeCompare(b.date)||a.le.localeCompare(b.le));
   S.R=R;const by={};R.forEach(r=>{(by[r.interventionId]=by[r.interventionId]||[]).push(r);});
+  S.H=heuresListe(R);const hBy={};S.H.forEach(h=>{hBy[h.interventionId]=(hBy[h.interventionId]||0)+h.heures;});
   S.I=S.it.filter(i=>isIso(i.debut)&&isIso(i.fin)&&i.fin>=i.debut&&(chById(i.chantierId)||!i.chantierId)).map(i=>{
     const p=S.pt[i.id]||{};const rs=by[i.id]||[];const last=rs.length?rs[rs.length-1]:null;
     const statut=last&&last.statut?last.statut:(ST_INT.indexOf(p.statut)>=0?p.statut:(p.fait?'Fait':''));
     return Object.assign({},i,{techIds:Array.isArray(i.techIds)?i.techIds.filter(x=>typeof x==='string'):[],
       travaux:str(i.travaux)||str(i.libelle),consignes:str(i.consignes)||str(i.notes),horaire:str(i.horaire),
       statut,remarque:last?last.observation:str(p.remarque),lastTech:last?last.techId:str(p.parTech),
-      rapports:rs,heures:rs.reduce((s,r)=>s+r.heures,0)});
+      rapports:rs,heures:hBy[i.id]||0});
   });
   if(!S.owner){const me=myTech();if(me&&!isST(me)&&!(S.reg&&S.reg.stVisibles===true))S.I=S.I.filter(i=>!stOnly(i));}
   if(S.apercu&&isSTid(S.apercu))S.I=S.I.filter(i=>named(i).indexOf(S.apercu)>=0);
@@ -1168,14 +1213,14 @@ function card(i){
   const nRsv=i.chantierId?S.rv.filter(r=>r.chantierId===i.chantierId&&r.statut!=='levee').length:0;
   const n=diff(i.debut,i.fin)+1;const e=etat(i);
   const maps=c.adresse?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.adresse)}`:'';
-  const mr=me?myRap(i,me):[];const h=mr.reduce((s,r)=>s+r.heures,0);
+  const mr=me?myRap(i,me):[];const h=me?S.H.filter(x=>x.interventionId===i.id&&x.techId===me.id).reduce((s,x)=>s+x.heures,0):0;
   const dToday=mr.find(r=>r.date===S.today);
   const canRap=S.canWrite!==false;
   return `<article class="card ${e==='apointer'?'late':''}" style="--c:${colorOf(i)}">
     <div class="row" style="justify-content:space-between;align-items:flex-start"><h3>${esc(c.nom||'')}</h3>${tag(i)}</div>
     <div class="when">${n>1?`du ${fmtIso(i.debut)} au ${fmtIso(i.fin)}`:fmtIso(i.debut)}${i.horaire?` · ${esc(i.horaire)}`:''}</div>
     ${i.travaux?`<div class="tr">${esc(i.travaux)}</div>`:''}
-    <div class="info">${c.adresse?`<div><span>Adresse :</span> ${esc(c.adresse)}</div>`:''}${c.contact?`<div><span>Contact :</span> ${esc(c.contact)}</div>`:''}${others.length?`<div><span>Avec :</span> ${esc(others.map(t=>t.nom+(t.tel?' ('+t.tel+')':'')).join(', '))}</div>`:''}${stTxt?`<div><span>Sous-traitant :</span> ${esc(stTxt)}</div>`:''}${h?`<div><span>Mes heures ici :</span> <b>${fmtH(h)}</b> (${mr.length} rapport${mr.length>1?'s':''})</div>`:''}</div>
+    <div class="info">${c.adresse?`<div><span>Adresse :</span> ${esc(c.adresse)}</div>`:''}${c.contact?`<div><span>Contact :</span> ${esc(c.contact)}</div>`:''}${others.length?`<div><span>Avec :</span> ${esc(others.map(t=>t.nom+(t.tel?' ('+t.tel+')':'')).join(', '))}</div>`:''}${stTxt?`<div><span>Sous-traitant :</span> ${esc(stTxt)}</div>`:''}${h?`<div><span>Mes heures ici :</span> <b>${fmtH(h)}</b>${mr.length?` (${mr.length} rapport${mr.length>1?'s':''})`:''}</div>`:''}</div>
     ${i.consignes?`<p class="cons">${esc(i.consignes)}</p>`:''}
     <div class="acts">${canRap?`<button class="btn primary" type="button" ${dToday?`data-edit-rap="${esc(dToday.key)}"`:`data-new-rap="${esc(i.id)}"`}>${dToday?'Modifier mon rapport du jour':'Faire mon rapport'}</button>`:''}<button class="btn" type="button" data-inter="${esc(i.id)}">Détails${i.rapports.length?` (${i.rapports.length})`:''}</button>${maps?`<a class="btn" href="${esc(maps)}" target="_blank" rel="noopener">Itinéraire</a>`:''}${S.db&&estInstallClim(i)?`<button class="btn" type="button" data-dt-mes="${esc(i.id)}">Mise en service</button>`:''}${nRsv?`<button class="btn" type="button" data-chantier="${esc(i.chantierId)}" data-vers-rsv>Réserves à lever (${nRsv})</button>`:''}${nDocs?`<button class="btn" type="button" data-chantier="${esc(i.chantierId)}">Documents (${nDocs})</button>`:''}${canRap&&S.db&&me&&!isST(me)&&assignedTo(i,me)?`<button class="btn" type="button" data-conso="${esc(i.id)}">Fournitures${(()=>{const n=S.cs.filter(x=>x.interventionId===i.id&&x.techId===me.id).length;return n?' ('+n+')':'';})()}</button>`:''}</div>
   </article>`;
@@ -1187,7 +1232,7 @@ function drawMoi(){
   const lim=iso(addDays(parse(S.today),14));
   const next=all.filter(i=>i.debut>S.today&&i.debut<=lim).sort((a,b)=>a.debut.localeCompare(b.debut));
   const w0=iso(monday(parse(S.today))),w1=iso(addDays(parse(w0),6));
-  const mineR=S.R.filter(r=>r.techId===t.id);
+  const mineR=(S.H||[]).filter(r=>r.techId===t.id);
   const hw=mineR.filter(r=>r.date>=w0&&r.date<=w1).reduce((s,r)=>s+r.heures,0);
   const m0=S.today.slice(0,7);const hm=mineR.filter(r=>r.date.slice(0,7)===m0).reduce((s,r)=>s+r.heures,0);
   let h=isST(t)?`<p class="hello">Bonjour ${esc(t.contact||t.nom)}</p><p class="sub">${esc(t.nom)}${t.poste?' · '+esc(t.poste):''}</p>`
@@ -1239,8 +1284,8 @@ function drawChantierPage(c){
   const cid=c.id;if(!S.calM)S.calM=moisDe(c);
   const maps=c.adresse?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.adresse)}`:'';
   const its=S.I.filter(i=>i.chantierId===cid);const done=its.filter(i=>i.statut==='Fait').length;
-  const rs=S.R.filter(r=>rapChId(r)===cid);const tot=rs.reduce((x,r)=>x+r.heures,0);const nbPh=rs.reduce((x,r)=>x+r.photos.length,0);
-  const parTech={};rs.forEach(r=>{parTech[r.techId]=(parTech[r.techId]||0)+r.heures;});
+  const rs=S.R.filter(r=>rapChId(r)===cid);const hs=S.H.filter(h=>rapChId(h)===cid);const tot=hs.reduce((x,r)=>x+r.heures,0);const nbPh=rs.reduce((x,r)=>x+r.photos.length,0);
+  const parTech={};hs.forEach(r=>{parTech[r.techId]=(parTech[r.techId]||0)+r.heures;});
   const lines=Object.keys(parTech).filter(id=>parTech[id]>0).sort((a,b)=>parTech[b]-parTech[a]).map(id=>{const t=teById(id);return `<tr><td><span class="dot" style="--c:${t?eqColor(t.equipeId):GREY}"></span>${esc(t?t.nom:'Technicien supprimé')}</td><td class="num hrs">${fmtH(parTech[id])}</td></tr>`;}).join('');
   const docs=S.docs.filter(d=>d.chantierId===cid&&!d.stId&&(!meST()||d.visibleST===true)).sort((a,b)=>String(b.le).localeCompare(String(a.le)));
   const travauxOf=r=>(S.I.find(i=>i.id===r.interventionId)||{}).travaux||'';
@@ -1378,10 +1423,10 @@ function closeDrawer(){$('#drawer').hidden=true;$('#drawer').innerHTML='';}
 function openChantier(cid){
   const c=chById(cid);if(!c)return;
   const maps=c.adresse?`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.adresse)}`:'';
-  const rs=S.R.filter(r=>rapChId(r)===cid);const tot=rs.reduce((s,r)=>s+r.heures,0);
+  const rs=S.R.filter(r=>rapChId(r)===cid);const hs=S.H.filter(h=>rapChId(h)===cid);const tot=hs.reduce((s,r)=>s+r.heures,0);
   const its=S.I.filter(i=>i.chantierId===cid);const done=its.filter(i=>i.statut==='Fait').length;
   const nbPh=rs.reduce((s,r)=>s+r.photos.length,0);
-  const parTech={};rs.forEach(r=>{parTech[r.techId]=(parTech[r.techId]||0)+r.heures;});
+  const parTech={};hs.forEach(r=>{parTech[r.techId]=(parTech[r.techId]||0)+r.heures;});
   const lines=Object.keys(parTech).sort((a,b)=>parTech[b]-parTech[a]).map(id=>{const t=teById(id);return `<tr><td><span class="dot" style="--c:${t?eqColor(t.equipeId):GREY}"></span>${esc(t?t.nom:'Technicien supprimé')}</td><td class="num hrs">${fmtH(parTech[id])}</td></tr>`;}).join('');
   const next=its.filter(i=>i.fin>=S.today).sort((a,b)=>a.debut.localeCompare(b.debut)).slice(0,6);
   const travauxOf=r=>(S.I.find(i=>i.id===r.interventionId)||{}).travaux||'';
@@ -1505,7 +1550,7 @@ function rapportForm(i,r){
 function lightbox(id){const d=document.createElement('div');d.className='lightbox';d.setAttribute('role','dialog');d.setAttribute('aria-label','Photo');d.innerHTML=`<img src="${blob(id)}" alt="Photo du chantier">`;d.onclick=()=>d.remove();document.body.appendChild(d);}
 
 /* ---------- Heures (bureau) ---------- */
-function weekRaps(){const d0=iso(S.weekStart),d1=iso(addDays(S.weekStart,6));return S.R.filter(r=>r.date>=d0&&r.date<=d1);}
+function weekRaps(){const d0=iso(S.weekStart),d1=iso(addDays(S.weekStart,6));return S.H.filter(r=>r.date>=d0&&r.date<=d1);}
 function drawHeures(){
   if(!S.owner)return '<div class="empty">Réservé au bureau.</div>';
   const days=[0,1,2,3,4,5,6].map(k=>iso(addDays(S.weekStart,k)));const wk=iso(S.weekStart);
@@ -1517,17 +1562,17 @@ function drawHeures(){
     const cells=days.map((d,k)=>{const h=sum(rt.filter(r=>r.date===d));dayTot[k]+=h;return `<td class="num hrs ${h?'cellh':'zero'} ${d===S.today?'today':''}" ${h?`data-hcell="${esc(t.id)}|${d}"`:''}>${h?fmtH(h):'-'}</td>`;}).join('');
     return `<tr><td><span class="dot" style="--c:${eqColor(t.equipeId)}"></span><b>${esc(t.nom)}</b><div class="muted">${esc(eqName(t.equipeId))}</div></td>${cells}<td class="num hrs ${tot?'':'zero'}">${tot?fmtH(tot):'-'}</td><td>${val?`<b class="st ok">Validée</b> <button type="button" class="linkish" data-unval="${esc(t.id)}">annuler</button>`:(tot?`<button type="button" class="btn" data-val="${esc(t.id)}">Valider</button>`:'<span class="muted">-</span>')}</td></tr>`;}).join('');
   const parCh={};W.forEach(r=>{const id=rapChId(r);(parCh[id]=parCh[id]||[]).push(r);});
-  const m0=iso(S.weekStart).slice(0,7);const parChM={};S.R.filter(r=>r.date.slice(0,7)===m0).forEach(r=>{const id=rapChId(r);parChM[id]=(parChM[id]||0)+r.heures;});
+  const m0=iso(S.weekStart).slice(0,7);const parChM={};S.H.filter(r=>r.date.slice(0,7)===m0&&!isSTid(r.techId)).forEach(r=>{const id=rapChId(r);parChM[id]=(parChM[id]||0)+r.heures;});
   const chRows=Object.keys(parCh).sort((a,b)=>sum(parCh[b])-sum(parCh[a])).map(id=>{const c=chById(id);const by={};parCh[id].forEach(r=>{by[r.techId]=(by[r.techId]||0)+r.heures;});
-    return `<tr ${id?`class="click" data-chantier="${esc(id)}"`:''}><td><b>${esc(c?c.nom:id?'Chantier supprimé':'Interventions ponctuelles')}</b></td><td>${Object.keys(by).map(t=>esc((teById(t)||{nom:'?'}).nom)+' '+fmtH(by[t])).join(', ')}</td><td class="num hrs">${fmtH(sum(parCh[id]))}</td><td class="num hrs">${fmtH(parChM[id]||0)}</td></tr>`;}).join('')||'<tr><td colspan="4" class="muted">Aucune heure saisie cette semaine.</td></tr>';
+    return `<tr ${id?`class="click" data-chantier="${esc(id)}"`:''}><td><b>${esc(c?c.nom:id?'Chantier supprimé':'Interventions ponctuelles')}</b></td><td>${Object.keys(by).map(t=>esc((teById(t)||{nom:'?'}).nom)+' '+fmtH(by[t])).join(', ')}</td>${(()=>{const l=lotsSomme(parCh[id]);return LOTS_H.map(([k])=>`<td class="num hrs ${l[k]?'':'zero'}">${l[k]?fmtH(l[k]):'-'}</td>`).join('')+`<td class="num hrs ${l.reste?'':'zero'}">${l.reste?fmtH(l.reste):'-'}</td>`;})()}<td class="num hrs">${fmtH(sum(parCh[id]))}</td><td class="num hrs">${fmtH(parChM[id]||0)}</td></tr>`;}).join('')||'<tr><td colspan="9" class="muted">Aucune heure cette semaine.</td></tr>';
   const MOISL=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
   return `<div class="g-grid">
    <section class="box wide"><div class="box-h"><h2>Feuille d'heures</h2><div class="row">${S.dl?`<button class="btn" type="button" data-export="semaine">Exporter la semaine</button><button class="btn" type="button" data-export="mois">Exporter ${MOISL[S.weekStart.getMonth()]}</button>`:''}</div></div>
     <div class="tblw"><table class="tbl ht"><thead><tr><th>Technicien</th>${days.map(d=>{const dd=parse(d);return `<th class="num ${d===S.today?'today':''}">${JC[(dd.getDay()+6)%7]} ${dd.getDate()}</th>`;}).join('')}<th class="num">Total</th><th>Validation</th></tr></thead>
     <tbody>${rows||'<tr><td colspan="10" class="muted">Aucun technicien.</td></tr>'}</tbody>
     <tfoot><tr><td>Total</td>${dayTot.map(h=>`<td class="num hrs">${h?fmtH(h):'-'}</td>`).join('')}<td class="num hrs">${fmtH(grand)}</td><td></td></tr></tfoot></table></div></section>
-   <section class="box wide"><div class="box-h"><h2>Heures par chantier</h2><span class="muted">Clique sur un chantier pour voir son fil</span></div>
-    <div class="tblw"><table class="tbl ht"><thead><tr><th>Chantier</th><th>Détail de la semaine</th><th class="num">Semaine</th><th class="num">Mois de ${MOISL[S.weekStart.getMonth()]}</th></tr></thead><tbody>${chRows}</tbody></table></div></section>
+   <section class="box wide"><div class="box-h"><h2>Heures par chantier et par corps d'état</h2><span class="muted">Clique sur un chantier pour voir son fil</span></div>
+    <div class="tblw"><table class="tbl ht"><thead><tr><th>Chantier</th><th>Détail de la semaine</th>${LOTS_H.map(([,lb])=>`<th class="num">${lb}</th>`).join('')}<th class="num">À répartir</th><th class="num">Semaine</th><th class="num">Mois de ${MOISL[S.weekStart.getMonth()]}</th></tr></thead><tbody>${chRows}</tbody></table></div></section>
    ${pointagesHtml()}
   </div>
   <p class="muted" style="margin-top:10px">Une semaine validée ne peut plus être modifiée par le technicien. Toi, tu peux toujours corriger un rapport.</p>`;
@@ -1535,15 +1580,17 @@ function drawHeures(){
 async function exportCsv(kind){
   if(!S.dl)return;
   let rs,name;
-  if(kind==='mois'){const m0=iso(S.weekStart).slice(0,7);rs=S.R.filter(r=>r.date.slice(0,7)===m0);name=`heures_${m0}.csv`;}
+  if(kind==='mois'){const m0=iso(S.weekStart).slice(0,7);rs=S.H.filter(r=>r.date.slice(0,7)===m0);name=`heures_${m0}.csv`;}
   else{rs=weekRaps();name=`heures_semaine_${isoWeek(S.weekStart)}_${iso(S.weekStart)}.csv`;}
   rs=rs.filter(r=>!isSTid(r.techId));
   const f=S.filtre,fv=f.slice(2);if(f[0]==='e')rs=rs.filter(r=>{const t=teById(r.techId);return t&&t.equipeId===fv;});if(f[0]==='t')rs=rs.filter(r=>r.techId===fv);
   if(!rs.length){toast('Aucune heure sur cette période.');return;}
   const q=x=>{const s=String(x==null?'':x);return /[;"\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
-  const head=['Date','Technicien','Équipe','Chantier','Client','Travaux','Heures','Statut','Observation','Photos','Semaine validée'];
-  const lines=rs.map(r=>{const t=teById(r.techId)||{};const cid=rapChId(r);const c=chById(cid)||{};const it=S.I.find(i=>i.id===r.interventionId)||{};
-    return [fmtShort(r.date)+'/'+r.date.slice(0,4),t.nom||'',eqName(t.equipeId),c.nom||(cid?'Chantier supprimé':(it.lieuNom||'Intervention ponctuelle')+(it.adresse?' ('+it.adresse+')':'')),c.client||'',it.travaux||'',String(r.heures).replace('.',','),r.statut?ST_RAP_LBL[r.statut]:'',r.observation,r.photos.length,isValid(r.techId,r.date)?'oui':'non'].map(q).join(';');});
+  const head=['Date','Technicien','Équipe','Chantier','Client','Travaux','Heures','Origine'].concat(LOTS_H.map(x=>x[1]+' (h)'),['À répartir (h)','Statut','Observation','Photos','Semaine validée']);
+  const nb=x=>x?String(Math.round(x*100)/100).replace('.',','):'';
+  const lines=rs.map(h=>{const t=teById(h.techId)||{};const cid=rapChId(h);const c=chById(cid)||{};const it=S.I.find(i=>i.id===h.interventionId)||{};
+    const r=S.R.find(x=>x.interventionId===h.interventionId&&x.date===h.date&&x.techId===h.techId)||{photos:[]};const l=lotsSomme([h]);
+    return [fmtShort(h.date)+'/'+h.date.slice(0,4),t.nom||'',eqName(t.equipeId),c.nom||(cid?'Chantier supprimé':(it.lieuNom||'Intervention ponctuelle')+(it.adresse?' ('+it.adresse+')':'')),c.client||'',it.travaux||'',nb(h.heures),h.src==='pointage'?(h.valide?'pointage validé':'pointage'):'rapport'].concat(LOTS_H.map(([k])=>nb(l[k])),[nb(l.reste),r.statut?ST_RAP_LBL[r.statut]:'',r.observation||'',r.photos.length,isValid(h.techId,h.date)?'oui':'non']).map(q).join(';');});
   try{await S.dl.save({filename:name,data:'﻿'+head.join(';')+'\r\n'+lines.join('\r\n')});toast('Export enregistré.');}
   catch(e){if(!(e&&e.code==='declined'))toast('Export impossible ici.');}
 }
@@ -2933,7 +2980,7 @@ function plansHtml(cid){
   const lots={};L.forEach(p=>{(lots[p.lot||'Autre']=lots[p.lot||'Autre']||[]).push(p);});
   const ligne=p=>{const pins=pinsDe(p.id);const ouv=pins.filter(pinOuvert).length;const d=p.le?new Date(p.le):null;
     return `<div class="doc"><span class="ic ${p.mime==='application/pdf'?'pdf':'img'}" aria-hidden="true">PLAN</span><div class="dx"><b>${esc(p.titre||'Plan')}</b> <span class="st">Indice ${esc(p.indice||'A')}</span><div class="muted">${d&&!isNaN(d)?d.toLocaleDateString('fr-FR'):''}${p.parNom?' · '+esc(p.parNom):''}${pins.length?' · '+pins.length+' point'+(pins.length>1?'s':'')+(ouv?', <b class="st warn">'+ouv+' ouvert'+(ouv>1?'s':'')+'</b>':''):''}${(p.historique||[]).length?' · '+(p.historique.length)+' ancien'+(p.historique.length>1?'s':'')+' indice'+(p.historique.length>1?'s':''):''}</div></div>
-      <div class="row" style="gap:6px"><button class="btn primary" type="button" data-plan="${esc(p.id)}">Ouvrir</button>${gere?`<button class="btn" type="button" data-plan-edit="${esc(p.id)}">Nouvel indice</button>`:''}</div></div>`;};
+      <div class="row" style="gap:6px"><button class="btn primary" type="button" data-plan="${esc(p.id)}">Ouvrir</button>${gere?`<button class="btn" type="button" data-plan-edit="${esc(p.id)}">Nouvel indice</button><button class="btn danger" type="button" data-plan-del="${esc(p.id)}">Supprimer</button>`:''}</div></div>`;};
   return `<section class="pt" id="plans-${esc(cid)}"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3>Armoire à plans</h3>${gere?`<button class="btn" type="button" data-plan-new="${esc(cid)}">+ Ajouter un plan</button>`:''}</div>
     ${L.length?Object.keys(lots).sort((a,b)=>LOTS.indexOf(a)-LOTS.indexOf(b)).map(l=>`<div class="pl-lot"><div class="muted" style="font-weight:700;margin:6px 0 4px">${esc(l)}</div>${lots[l].sort((a,b)=>String(a.titre).localeCompare(String(b.titre))).map(ligne).join('')}</div>`).join(''):'<div class="muted">Aucun plan. Ajoute les plans du chantier (PDF ou image, 100 Mo au plus) pour y poser les observations et les réserves.</div>'}</section>`;
 }
@@ -2953,10 +3000,17 @@ function planForm(cid,p){
     const o=p?Object.assign(sansId(p),base,{historique:(p.historique||[]).concat([{indice:p.indice,fichier:p.fichier,mime:p.mime,taille:p.taille,le:p.le,parNom:p.parNom}])}):Object.assign(base,{historique:[]});
     try{await planCacheMettre(r.id,file);}catch(x){}
     const ok=await write(p?coll('plans').doc(p.id):coll('plans').doc(),o);if(ok)toast(p?'Nouvel indice enregistré.':'Plan ajouté.');return ok?true:undefined;},
-  {submit:p?'Enregistrer le nouvel indice':'Ajouter le plan',extra:p&&S.owner?'<button type="button" class="btn danger" id="plDel">Supprimer le plan</button>':'',onReady:f=>{const i=f.querySelector('#pl-f');i.onchange=()=>{const x=i.files[0];f.querySelector('#pl-fn').textContent=x?x.name+' ('+(x.size/1048576).toFixed(1)+' Mo)':'';if(x&&!f.querySelector('#pl-t').value)f.querySelector('#pl-t').value=x.name.replace(/\.[^.]*$/,'').replace(/[_-]+/g,' ');};
-    const d=f.querySelector('#plDel');if(d)d.onclick=()=>confirmBox('Supprimer le plan','Supprimer le plan « '+esc(p.titre)+' » ? Les observations posées dessus sont supprimées, les réserves restent sur le chantier.','Supprimer',async()=>{
-      for(const o of S.ob.filter(x=>x.planId===p.id))await write(coll('observations').doc(o.id),null);
-      if(await write(coll('plans').doc(p.id),null)){if(window.__atlasDoc)window.__atlasDoc.remove(p.fichier);toast('Plan supprimé.');}});}});
+  {submit:p?'Enregistrer le nouvel indice':'Ajouter le plan',extra:p?'<button type="button" class="btn danger" id="plDel">Supprimer le plan</button>':'',onReady:f=>{const i=f.querySelector('#pl-f');i.onchange=()=>{const x=i.files[0];f.querySelector('#pl-fn').textContent=x?x.name+' ('+(x.size/1048576).toFixed(1)+' Mo)':'';if(x&&!f.querySelector('#pl-t').value)f.querySelector('#pl-t').value=x.name.replace(/\.[^.]*$/,'').replace(/[_-]+/g,' ');};
+    const d=f.querySelector('#plDel');if(d)d.onclick=()=>planSupprimer(p);}});
+}
+// Supprime un plan (bureau et chefs) : ses observations partent avec, les réserves restent sur le chantier sans position.
+function planSupprimer(p){
+  if(!p||!gerePlans())return;const obs=S.ob.filter(x=>x.planId===p.id);const rsv=S.rv.filter(x=>x.planId===p.id);
+  confirmBox('Supprimer le plan',`Supprimer le plan « ${esc(p.titre||'Plan')} » (indice ${esc(p.indice||'A')}${(p.historique||[]).length?' et ses anciens indices':''}) ?${obs.length?(obs.length>1?` Ses ${obs.length} observations sont supprimées.`:' Son observation est supprimée.'):''}${rsv.length?(rsv.length>1?` Les ${rsv.length} réserves posées dessus restent sur le chantier, sans position.`:' La réserve posée dessus reste sur le chantier, sans position.'):''}`,'Supprimer',async()=>{
+    const fb=document.querySelector('#plx [data-pv="fermer"]');if(fb)fb.click();
+    for(const r of rsv){const o=sansId(r);delete o.planId;delete o.page;delete o.x;delete o.y;await write(coll('reserves').doc(r.id),o);}
+    for(const o of obs)await write(coll('observations').doc(o.id),null);
+    if(await write(coll('plans').doc(p.id),null)){if(window.__atlasDoc){window.__atlasDoc.remove(p.fichier);(p.historique||[]).forEach(h=>{if(h.fichier)window.__atlasDoc.remove(h.fichier);});}toast('Plan supprimé.');}});
 }
 function nextIndice(i){i=String(i||'A').trim();const m=/^(.*?)([A-Y])$/i.exec(i);if(m)return m[1]+String.fromCharCode(m[2].charCodeAt(0)+1);const n=/^(.*?)(\d+)$/.exec(i);return n?n[1]+(Number(n[2])+1):i+'1';}
 /* Fichier du plan : gardé dans le cache du téléphone pour s'ouvrir vite, même sans réseau. */
@@ -3082,14 +3136,15 @@ async function pdfPlan(p,page){
 }
 
 /* ---------- Pointage : arrivée et départ sur le chantier, avec la position GPS du moment ---------- */
-S.pr=[];
+S.pr=[];S.H=[];
 const PR_KEY='atlas-pointages-attente';
 const prId=(iid,date,tid)=>`${iid}_${date}_${tid}`;
 function prAttente(){try{const a=JSON.parse(localStorage.getItem(PR_KEY)||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}}
 function prAttenteSet(a){try{if(a.length)localStorage.setItem(PR_KEY,JSON.stringify(a));else localStorage.removeItem(PR_KEY);}catch(e){}}
 // Pointages connus : ceux du serveur, et par-dessus ceux qui attendent le réseau sur ce téléphone.
 function presences(){const m={};S.pr.forEach(p=>{m[p.id]=p;});prAttente().forEach(x=>{m[x.id]=Object.assign({},x.data,{id:x.id,attente:true});});return Object.keys(m).map(k=>m[k]);}
-function presDe(iid,date,tid){const id=prId(iid,date,tid);const q=prAttente().find(x=>x.id===id);if(q)return Object.assign({},q.data,{id,attente:true});return S.pr.find(p=>p.id===id)||null;}
+function presDe(iid,date,tid){const id=prId(iid,date,tid);const q=prAttente().find(x=>x.id===id);if(q)return Object.assign({},q.data,{id,attente:true});const p=S.pr.find(p=>p.id===id)||null;
+  return p&&window.__atlasAttente&&!navigator.onLine&&window.__atlasAttente('presences/'+id)?Object.assign({},p,{attente:true}):p;}
 const modePointage=i=>i&&i.pointage==='chef'?'chef':'chacun';
 const hFr=h=>h?String(h).replace(/^0(\d)/,'$1').replace(':','h'):'';
 const hhmm=d=>String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
@@ -3112,7 +3167,7 @@ function position(){return new Promise(ok=>{if(!gpsOn()){ok({err:'off'});return;
     e=>fin({err:e&&e.code===1?'refus':'indispo'}),{enableHighAccuracy:true,timeout:10000,maximumAge:60000});}catch(x){fin({err:'indispo'});}});}
 
 async function envoyerPr(id,data){
-  try{await S.db.doc('presences/'+id).set(data);prAttenteSet(prAttente().filter(x=>x.id!==id));return 'ok';}
+  try{await S.db.doc('presences/'+id).set(data);prAttenteSet(prAttente().filter(x=>x.id!==id));return window.__atlasAttente&&!navigator.onLine?'attente':'ok';}
   catch(e){if(e&&e.code==='invalid_argument'){prAttenteSet(prAttente().filter(x=>x.id!==id));return 'droits';}
     const l=prAttente().filter(x=>x.id!==id);l.push({id,data});prAttenteSet(l);return 'attente';}}
 let prEnCours=false;
@@ -3131,6 +3186,7 @@ async function pointer(i,ids,sens){
     if(sens==='arrivee'&&cur&&cur.arrivee){res.deja++;continue;}
     const data=Object.assign({},cur||{},{interventionId:i.id,chantierId:i.chantierId||'',techId:tid,date:S.today});delete data.id;delete data.attente;
     data[sens]=h;data[sens+'Le']=le;data[sens+'Gps']=g;data[sens+'Par']=me?me.id:'';data[sens+'ParNom']=S.owner&&!S.apercu?'Bureau':(me?me.nom:'');
+    if(sens==='depart'){delete data.heures;delete data.lots;delete data.valideLe;delete data.valideePar;delete data.valideeParNom;}
     res[await envoyerPr(prId(i.id,S.today,tid),data)]++;}
   hideToast();render();
   const qui=ids.length>1?(res.ok+res.attente)+' technicien'+(res.ok+res.attente>1?'s':''):'';
@@ -3139,9 +3195,10 @@ async function pointer(i,ids,sens){
   else if(res.attente)toast(`Pointage gardé sur le téléphone à ${hFr(h)}${qui?' ('+qui+')':''}. Il part dès que le réseau revient.${gtx}`);
   else if(res.ok)toast(`${sens==='arrivee'?'Arrivée pointée':'Départ pointé'} à ${hFr(h)}${qui?' pour '+qui:''}.${res.deja?' '+res.deja+' déjà arrivé'+(res.deja>1?'s':'')+'.':''}${gtx}`);
   else if(res.deja)toast('Arrivée déjà pointée.');
+  if(sens==='depart'&&(res.ok||res.attente))setTimeout(()=>validerJour(i,ids),400);
 }
 
-function prTexte(p){if(!p)return '';const d=dureePr(p);
+function prTexte(p){if(!p)return '';const d=p.valideLe?0:dureePr(p);
   return (p.arrivee?`Arrivée ${hFr(p.arrivee)}`:'Arrivée non pointée')+(p.depart?` · départ ${hFr(p.depart)}${d?' ('+fmtH(d)+')':''}`:'');}
 
 // En haut de « Mon planning » : une ligne de pointage par intervention du jour.
@@ -3152,13 +3209,66 @@ function pointageCarte(i){
   const me=myTech();if(!S.db||!me||isST(me)||!inDay(i,S.today)||S.canWrite===false||!assignedTo(i,me))return '';
   const mode=modePointage(i);const p=presDe(i.id,S.today,me.id);
   const att=p&&p.attente?'<span class="muted"> · envoi dès que le réseau revient</span>':'';
+  const val=p&&p.valideLe?`<div class="pt-v">Validé : ${esc(lotsTxt(p.lots,p.heures))}</div>`:'';
   let act='';
-  if(mode==='chef'&&estChef())act=`<button class="btn primary" type="button" data-pt-eq="${esc(i.id)}">Pointer l'équipe</button>`;
-  else if(mode==='chef')act='<span class="muted">Ton chef d\'équipe pointe pour toute l\'équipe.</span>';
+  if(mode==='chef'&&estChef()){const eq=equipePointage(i).filter(t=>peutPointer(i,t));const ps=eq.map(t=>presDe(i.id,S.today,t.id));
+    const aValider=ps.some(x=>x&&x.depart&&!x.valideLe);const valides=ps.some(x=>x&&x.valideLe);
+    act=`<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><button class="btn ${aValider?'':'primary'}" type="button" data-pt-eq="${esc(i.id)}">Pointer l'équipe</button>${aValider?`<button class="btn primary" type="button" data-pt-val="${esc(i.id)}" data-pt-eqv>Valider la journée</button>`:valides?`<button class="linkish" type="button" data-pt-val="${esc(i.id)}" data-pt-eqv>Modifier la répartition</button>`:''}</div>`;}
+  else if(mode==='chef')act='<span class="muted">Ton chef d\'équipe pointe et valide pour toute l\'équipe.</span>';
   else if(!p||!p.arrivee)act=`<button class="btn primary" type="button" data-pt-in="${esc(i.id)}">Pointer mon arrivée</button>`;
   else if(!p.depart)act=`<button class="btn primary" type="button" data-pt-out="${esc(i.id)}">Pointer mon départ</button>`;
-  else act=`<button class="linkish" type="button" data-pt-out="${esc(i.id)}">Repointer le départ</button>`;
-  return `<div class="ptj"><div><b>${esc(chName(i))}</b>${i.travaux?`<span class="muted"> · ${esc(i.travaux)}</span>`:''}<div class="pt-t">${p?esc(prTexte(p))+att:'<span class="muted">Pas encore pointé</span>'}</div></div>${act}</div>`;
+  else if(!p.valideLe)act=`<div class="row" style="gap:10px;align-items:center"><button class="linkish" type="button" data-pt-out="${esc(i.id)}">Repointer le départ</button><button class="btn primary" type="button" data-pt-val="${esc(i.id)}">Valider ma journée</button></div>`;
+  else act=`<div class="row" style="gap:10px;align-items:center"><button class="linkish" type="button" data-pt-out="${esc(i.id)}">Repointer le départ</button><button class="linkish" type="button" data-pt-val="${esc(i.id)}">Modifier la répartition</button></div>`;
+  return `<div class="ptj"><div><b>${esc(chName(i))}</b>${i.travaux?`<span class="muted"> · ${esc(i.travaux)}</span>`:''}<div class="pt-t">${p?esc(prTexte(p))+att:'<span class="muted">Pas encore pointé</span>'}</div>${val}</div>${act}</div>`;
+}
+
+/* Heures de la journée, réparties par corps d'état (pour le suivi analytique). */
+const LOTS_H=[['chauffage','Chauffage'],['sanitaire','Sanitaire'],['vmc','VMC'],['clim','Clim']];
+const frN=n=>(Math.round((Number(n)||0)*100)/100).toLocaleString('fr-FR');
+function lotsTxt(l,h){const t=LOTS_H.filter(([k])=>l&&Number(l[k])>0).map(([k,lb])=>lb+' '+frN(l[k])+' h');return (h!=null?fmtH(Number(h))+(t.length?' : ':''):'')+t.join(', ');}
+function lotDefaut(i){const c=chOf(i)||{};
+  const tx=[i.travaux,eqName(teamOf(i)),c.nom].map(x=>String(x||'').toLowerCase());
+  const RE=[['clim',/clim|\bpac\b|pompe [àa] chaleur|split|frigo|gainable|\bdrv\b|\bvrv\b/],['sanitaire',/sanit|plomb|\bwc\b|douche|lavabo|[ée]vier|ballon|\becs\b|eau chaude|eau froide|adduction/],['vmc',/vmc|ventil|extract|\bcta\b|d[ée]senfum/],['chauffage',/chauff|chaudi|radiat|plancher|sous-station|br[uû]leur/]];
+  for(const t of tx)for(const [k,re] of RE)if(re.test(t))return k;return 'chauffage';}
+// Heures retenues d'un pointage : celles validées, sinon départ moins arrivée (moins la pause).
+function heuresPr(p){if(p&&p.valideLe&&p.heures!=null&&isFinite(Number(p.heures)))return Math.max(0,Math.min(24,Number(p.heures)));return dureePr(p);}
+// Feuille d'heures : le pointage compte en premier ; le rapport sert quand il n'y a pas de pointage complet.
+function heuresListe(R){const out=[],vus={};
+  presences().forEach(p=>{const h=heuresPr(p);if(!(h>0))return;vus[p.id]=1;
+    out.push({k:'p:'+p.id,src:'pointage',interventionId:p.interventionId,chantierId:p.chantierId||'',techId:p.techId,date:p.date,heures:h,lots:p.valideLe&&p.lots?p.lots:null,valide:!!p.valideLe,p});});
+  R.forEach(r=>{if(vus[`${r.interventionId}_${r.date}_${r.techId}`]||!(r.heures>0))return;
+    out.push({k:'r:'+r.key,src:'rapport',interventionId:r.interventionId,chantierId:r.chantierId,techId:r.techId,date:r.date,heures:r.heures,lots:null,valide:false,r});});
+  return out.sort((a,b)=>a.date.localeCompare(b.date));}
+// Somme par corps d'état d'une liste d'heures (ce qui n'est pas réparti va dans « reste »).
+function lotsSomme(l){const o={reste:0};LOTS_H.forEach(([k])=>{o[k]=0;});(l||[]).forEach(h=>{let r=h.heures;if(h.lots)LOTS_H.forEach(([k])=>{const n=Number(h.lots[k])||0;o[k]+=n;r-=n;});o.reste+=Math.max(0,r);});
+  Object.keys(o).forEach(k=>{o[k]=Math.round(o[k]*100)/100;});return o;}
+function validerJour(i,ids,date){
+  date=date||S.today;const gens=ids.map(id=>teById(id)).filter(t=>t&&peutPointer(i,t));if(!gens.length)return;
+  const ld=lotDefaut(i);
+  const ligne=t=>{const p=presDe(i.id,date,t.id)||{};const h=p.valideLe&&p.heures!=null?Number(p.heures):Math.round(dureePr(p)*4)/4;const l=p.valideLe&&p.lots?p.lots:{[ld]:h};
+    return `<div class="vj" data-t="${esc(t.id)}"><div class="vj-h"><b>${esc(t.nom)}</b><span class="muted">${esc(prTexte(p)||'Pas de pointage')}</span></div>
+      <div class="vj-g"><label>Heures<input type="text" inputmode="decimal" name="h-${esc(t.id)}" value="${h?esc(frN(h)):''}" class="vj-tot"></label>${LOTS_H.map(([k,lb])=>`<label>${lb}<input type="text" inputmode="decimal" name="l-${esc(t.id)}-${k}" value="${Number(l[k])>0?esc(frN(l[k])):''}" placeholder="0"></label>`).join('')}</div><div class="vj-r"></div></div>`;};
+  modal(gens.length>1?'Valider la journée de l\'équipe':'Valider ma journée',`<p style="margin:0"><b>${esc(chName(i))}</b> · ${esc(fmtIso(date))}</p>
+    ${gens.map(ligne).join('')}${gens.length>1?'<button type="button" class="linkish" id="vj-copie" style="justify-self:start">Même répartition pour tout le monde</button>':''}
+    <p class="muted" style="margin:0">Répartis les heures entre chauffage, sanitaire, VMC et clim. Elles vont directement dans la feuille d'heures, par corps d'état.</p>`,
+    async f=>{const val=k=>{const x=String(f.elements[k].value||'').trim();if(!x)return 0;const n=nombre(x);return isFinite(n)?n:NaN;};const datas=[];
+      for(const t of gens){const h=val('h-'+t.id);if(!(h>0&&h<=24))return `Indique les heures de ${t.nom} (entre 0 et 24).`;
+        const lots={};let som=0;for(const [k] of LOTS_H){const n=val(`l-${t.id}-${k}`);if(!(n>=0))return `Valeur invalide pour ${t.nom}.`;if(n>0){lots[k]=Math.round(n*100)/100;som+=n;}}
+        if(Math.abs(som-h)>0.01)return `${t.nom} : la répartition fait ${frN(som)} h pour ${frN(h)} h au total.`;
+        const cur=presDe(i.id,date,t.id)||{};const d=Object.assign({},cur,{interventionId:i.id,chantierId:i.chantierId||'',techId:t.id,date});delete d.id;delete d.attente;
+        const me=myTech();Object.assign(d,{heures:Math.round(h*100)/100,lots,valideLe:new Date().toISOString(),valideePar:me&&!S.owner?me.id:'',valideeParNom:S.owner&&!S.apercu?'Bureau':(me?me.nom:'')});datas.push([prId(i.id,date,t.id),d]);}
+      for(const [id,d] of datas)await envoyerPr(id,d);
+      toast(datas.length>1?`Journée validée pour ${datas.length} techniciens.`:'Journée validée.');render();return true;},
+    {submit:'Valider',onReady:f=>{
+      const maj=box=>{const tid=box.dataset.t;const v=k=>{const n=nombre(f.elements[k].value);return isFinite(n)?n:0;};const h=v('h-'+tid);const som=LOTS_H.reduce((x,[k])=>x+v(`l-${tid}-${k}`),0);const r=Math.round((h-som)*100)/100;
+        const el=box.querySelector('.vj-r');el.textContent=Math.abs(r)<=0.01?'':(r>0?`Reste ${frN(r)} h à répartir`:`${frN(-r)} h de trop`);el.className='vj-r '+(Math.abs(r)<=0.01?'':'warn');};
+      f.querySelectorAll('.vj').forEach(box=>{const tid=box.dataset.t;const tot=f.elements['h-'+tid];let avant=nombre(tot.value)||0;
+        tot.addEventListener('input',()=>{const n=nombre(tot.value);const pleins=LOTS_H.map(([k])=>f.elements[`l-${tid}-${k}`]).filter(x=>(nombre(x.value)||0)>0);
+          if(isFinite(n)&&pleins.length===1&&Math.abs((nombre(pleins[0].value)||0)-avant)<=0.01)pleins[0].value=frN(n);if(isFinite(n))avant=n;maj(box);});
+        box.addEventListener('input',()=>maj(box));maj(box);});
+      const cp=f.querySelector('#vj-copie');if(cp)cp.onclick=()=>{const bs=[...f.querySelectorAll('.vj')];const b0=bs[0].dataset.t;const h0=nombre(f.elements['h-'+b0].value)||0;
+        bs.slice(1).forEach(b=>{const t=b.dataset.t;const h=nombre(f.elements['h-'+t].value)||0;LOTS_H.forEach(([k])=>{const x=nombre(f.elements[`l-${b0}-${k}`].value)||0;f.elements[`l-${t}-${k}`].value=x&&h0?frN(Math.round(x/h0*h*4)/4):'';});
+          const som=LOTS_H.reduce((a,[k])=>a+(nombre(f.elements[`l-${t}-${k}`].value)||0),0);const dk=LOTS_H.find(([k])=>(nombre(f.elements[`l-${t}-${k}`].value)||0)>0);if(dk&&Math.abs(som-h)>0.001)f.elements[`l-${t}-${dk[0]}`].value=frN(Math.round(((nombre(f.elements[`l-${t}-${dk[0]}`].value)||0)+h-som)*100)/100);maj(b);});};}});
 }
 
 // Le chef pointe pour son équipe : une liste à cocher, puis « Arrivée » ou « Départ ».
@@ -3176,16 +3286,14 @@ function pointerEquipe(iid){
         ev.target.disabled=true;await pointer(i,ids,'depart');closeModal();};}});
 }
 
-// Rapport du jour : les heures sont pré-remplies avec le pointage (le technicien peut corriger).
+// Rapport du jour : s'il y a un pointage complet, ses heures font foi (le chef ou le bureau corrige le pointage).
 function prefillHeures(f,i,r){
-  const hEl=f.elements.heures;if(r||!hEl)return;
+  const hEl=f.elements.heures;if(!hEl)return;
   const hint=document.createElement('div');hint.className='muted pt-hint';const zone=hEl.closest('.two')||hEl;zone.after(hint);
-  const maj=()=>{const tid=f.elements.techId?f.elements.techId.value:(myTech()||{}).id;const d=f.elements.date.value;const p=tid&&d?presDe(i.id,d,tid):null;
-    if(p&&p.arrivee&&p.depart){const h=dureePr(p);hint.textContent=`Pointage : ${hFr(p.arrivee)} à ${hFr(p.depart)}, soit ${fmtH(h)}${pauseDeduite(p)?' (pause de '+pauseMin()+' min déduite)':''}.`;
-      if(!hEl.dataset.touche)hEl.value=String(Math.round(h*4)/4);}
-    else if(p&&p.arrivee)hint.textContent=`Pointage : arrivée à ${hFr(p.arrivee)}, départ pas encore pointé.`;
-    else hint.textContent='';};
-  hEl.addEventListener('input',()=>{hEl.dataset.touche='1';});f.elements.date.addEventListener('change',maj);if(f.elements.techId)f.elements.techId.addEventListener('change',maj);maj();
+  const maj=()=>{const tid=f.elements.techId?f.elements.techId.value:(myTech()||{}).id;const d=f.elements.date.value;const p=tid&&d?presDe(i.id,d,tid):null;const h=p?heuresPr(p):0;
+    if(p&&h>0){hEl.value=String(Math.round(h*100)/100);hEl.readOnly=true;hint.textContent=`Heures du pointage (${hFr(p.arrivee)} à ${hFr(p.depart)}${p.valideLe?', validées':''}). Elles vont seules dans la feuille d'heures.`;}
+    else{hEl.readOnly=false;hint.textContent=p&&p.arrivee?`Pointage : arrivée à ${hFr(p.arrivee)}, départ pas encore pointé.`:'';}};
+  f.elements.date.addEventListener('change',maj);if(f.elements.techId)f.elements.techId.addEventListener('change',maj);maj();
 }
 
 // Pointages d'une intervention (volet de l'intervention, pour le bureau et les chefs).
@@ -3205,20 +3313,20 @@ function prSemaine(){const d0=iso(S.weekStart),d1=iso(addDays(S.weekStart,6));co
 const heuresRap=p=>S.R.filter(r=>r.interventionId===p.interventionId&&r.date===p.date&&r.techId===p.techId).reduce((s,r)=>s+r.heures,0);
 function pointagesHtml(){
   const l=prSemaine();const ps=pauseMin();
-  const rows=l.map(p=>{const t=teById(p.techId)||{nom:'Technicien supprimé'};const i=S.I.find(x=>x.id===p.interventionId)||{};const d=dureePr(p);const hr=heuresRap(p);const ec=d&&hr?Math.round((hr-d)*100)/100:0;
+  const rows=l.map(p=>{const t=teById(p.techId)||{nom:'Technicien supprimé'};const i=S.I.find(x=>x.id===p.interventionId)||{};const d=heuresPr(p);
     const par=s=>p[s+'Par']&&p[s+'Par']!==p.techId?` <span class="muted">par ${esc(p[s+'ParNom']||'')}</span>`:'';
     return `<tr><td>${esc(fmtShort(p.date))}</td><td><b>${esc(t.nom)}</b></td><td>${esc(i.id?chName(i):'Intervention supprimée')}</td>
       <td>${p.arrivee?`<b>${esc(hFr(p.arrivee))}</b> ${lienGps(p.arriveeGps,p.arriveeParNom==='Bureau')}${par('arrivee')}${retard(p,'arrivee')}`:'<span class="muted">-</span>'}</td>
       <td>${p.depart?`<b>${esc(hFr(p.depart))}</b> ${lienGps(p.departGps,p.departParNom==='Bureau')}${par('depart')}${retard(p,'depart')}`:'<span class="muted">pas pointé</span>'}</td>
-      <td class="num hrs">${d?fmtH(d):'-'}</td><td class="num hrs">${hr?fmtH(hr):'-'}</td><td class="num ${Math.abs(ec)>=0.5?'pt-ecart':''}">${ec?(ec>0?'+':'')+fmtH(ec):'-'}</td>
+      <td class="num hrs">${d?fmtH(d):'-'}</td><td>${p.valideLe?esc(lotsTxt(p.lots))+` <span class="muted">par ${esc(p.valideeParNom||'')}</span>`:(p.depart?'<span class="pt-ecart">à valider</span>':'<span class="muted">-</span>')}</td>
       <td>${p.corrige?'<span class="muted">corrigé</span> ':''}<button type="button" class="linkish" data-pt-edit="${esc(p.id)}">Modifier</button></td></tr>`;}).join('');
   return `<section class="box wide"><div class="box-h"><h2>Pointages sur chantier</h2><div class="row">
       <label class="muted" for="pt-gps" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="pt-gps" data-pt-gps ${gpsOn()?'checked':''}>Position GPS</label>
       <label class="muted" for="pt-pause" style="display:flex;gap:6px;align-items:center">Pause déduite<select id="pt-pause" data-pt-pause>${[[0,'aucune'],[30,'30 min'],[45,'45 min'],[60,'1 h']].map(([v,l])=>`<option value="${v}" ${ps===v?'selected':''}>${l}</option>`).join('')}</select></label>
       <button class="btn" type="button" data-pt-add>+ Ajouter un pointage</button>${S.dl&&l.length?'<button class="btn" type="button" data-pt-csv>Exporter les pointages</button>':''}</div></div>
-    <div class="tblw"><table class="tbl ht"><thead><tr><th>Jour</th><th>Technicien</th><th>Chantier</th><th>Arrivée</th><th>Départ</th><th class="num">Présence</th><th class="num">Rapport</th><th class="num">Écart</th><th></th></tr></thead>
-    <tbody>${rows||'<tr><td colspan="9" class="muted">Aucun pointage cette semaine.</td></tr>'}</tbody></table></div>
-    <p class="muted" style="margin:8px 0 0">Présence = départ moins arrivée${ps?`, moins ${ps} min de pause quand la journée dépasse 6 h`:''}. « Reçu à » signale un pointage arrivé au serveur plus de 20 minutes après l'heure affichée (pas de réseau, ou heure du téléphone à vérifier).</p></section>`;
+    <div class="tblw"><table class="tbl ht"><thead><tr><th>Jour</th><th>Technicien</th><th>Chantier</th><th>Arrivée</th><th>Départ</th><th class="num">Heures</th><th>Répartition</th><th></th></tr></thead>
+    <tbody>${rows||'<tr><td colspan="8" class="muted">Aucun pointage cette semaine.</td></tr>'}</tbody></table></div>
+    <p class="muted" style="margin:8px 0 0">Les heures des pointages vont directement dans la feuille d'heures : heures validées par le chef ou le technicien, sinon départ moins arrivée${ps?`, moins ${ps} min de pause quand la journée dépasse 6 h`:''}. « Reçu à » signale un pointage arrivé au serveur plus de 20 minutes après l'heure affichée (pas de réseau, ou heure du téléphone à vérifier).</p></section>`;
 }
 
 // Correction ou ajout par le bureau (sans position GPS).
@@ -3230,6 +3338,8 @@ function presForm(p){
     `<div class="two"><label class="fld" for="pr-t">Technicien<select id="pr-t" name="techId">${optsId(techs(),t0,'Choisir')}</select></label><label class="fld" for="pr-d">Jour<input type="date" id="pr-d" name="date" value="${esc(d0)}"></label></div>
      <label class="fld" for="pr-i">Intervention<select id="pr-i" name="iid"></select></label>`}
     <div class="two"><label class="fld" for="pr-a">Arrivée<input type="time" id="pr-a" name="arrivee" value="${esc(p&&p.arrivee||'')}"></label><label class="fld" for="pr-b">Départ<input type="time" id="pr-b" name="depart" value="${esc(p&&p.depart||'')}"></label></div>
+    <div class="vj-g vj-g6"><label>Heures retenues<input type="text" inputmode="decimal" name="heures" value="${p&&p.valideLe&&p.heures!=null?esc(frN(p.heures)):''}" placeholder="auto"></label>${LOTS_H.map(([k,lb])=>`<label>${lb}<input type="text" inputmode="decimal" name="lot-${k}" value="${p&&p.valideLe&&p.lots&&Number(p.lots[k])>0?esc(frN(p.lots[k])):''}" placeholder="0"></label>`).join('')}</div>
+    <p class="muted" style="margin:0">Laisse « Heures retenues » vide pour compter départ moins arrivée. La répartition est facultative ici, mais doit faire le total si tu la remplis.</p>
     <label class="fld" for="pr-m">Motif de la correction<input type="text" id="pr-m" name="motif" maxlength="200" value="${esc(p&&p.motif||'')}" placeholder="Ex. oubli de pointage du départ"></label>`,
     async f=>{const a=v(f,'arrivee'),b=v(f,'depart');if(!a&&!b)return 'Indique au moins une heure.';if(a&&b&&minDe(b)<=minDe(a))return 'Le départ doit être après l\'arrivée.';
       let data,id;
@@ -3239,6 +3349,10 @@ function presForm(p){
       const le=new Date().toISOString();
       ['arrivee','depart'].forEach(s=>{const h=s==='arrivee'?a:b;if(h===(data[s]||''))return;if(h){data[s]=h;data[s+'Le']=le;data[s+'Gps']=null;data[s+'Par']='';data[s+'ParNom']='Bureau';}else{delete data[s];delete data[s+'Le'];delete data[s+'Gps'];delete data[s+'Par'];delete data[s+'ParNom'];}});
       data.corrige=true;data.motif=v(f,'motif');
+      const hs=v(f,'heures');const lots={};let som=0;for(const [k] of LOTS_H){const x=v(f,'lot-'+k);if(!x)continue;const n=nombre(x);if(!(n>=0))return 'Valeur invalide dans la répartition.';if(n>0){lots[k]=Math.round(n*100)/100;som+=n;}}
+      if(hs||som){const h=hs?nombre(hs):(som||dureePr(data));if(!(h>0&&h<=24))return 'Heures retenues invalides.';if(som&&Math.abs(som-h)>0.01)return `La répartition fait ${frN(som)} h pour ${frN(h)} h retenues.`;
+        Object.assign(data,{heures:Math.round(h*100)/100,lots,valideLe:le,valideePar:'',valideeParNom:'Bureau'});}
+      else{delete data.heures;delete data.lots;delete data.valideLe;delete data.valideePar;delete data.valideeParNom;}
       const ok=await write(S.db.doc('presences/'+id),data,'plan');if(ok)toast('Pointage enregistré.');return ok?true:undefined;},
     {extra:p?'<button type="button" class="btn danger" id="pr-del">Supprimer</button>':'',onReady:f=>{
       const del=f.querySelector('#pr-del');if(del)del.onclick=()=>confirmBox('Supprimer le pointage','Supprimer ce pointage ? Les heures du rapport ne changent pas.','Supprimer',async()=>{await write(S.db.doc('presences/'+p.id),null,'plan');});
@@ -3251,16 +3365,18 @@ async function exportPointages(){
   const l=prSemaine();if(!S.dl||!l.length)return;
   const q=x=>{const s=String(x==null?'':x);return /[;"\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
   const pos=g=>g&&g.lat!=null?g.lat+', '+g.lng:'';
-  const head=['Date','Technicien','Équipe','Chantier','Arrivée','Position arrivée','Pointée par','Départ','Position départ','Pointé par','Présence (h)','Pause déduite (min)','Heures du rapport','Corrigé par le bureau','Motif'];
+  const head=['Date','Technicien','Équipe','Chantier','Arrivée','Position arrivée','Pointée par','Départ','Position départ','Pointé par','Heures retenues','Pause déduite (min)'].concat(LOTS_H.map(x=>x[1]+' (h)'),['Validé par','Corrigé par le bureau','Motif']);
   const lines=l.map(p=>{const t=teById(p.techId)||{};const i=S.I.find(x=>x.id===p.interventionId)||{};
     return [fmtShort(p.date)+'/'+p.date.slice(0,4),t.nom||'',eqName(t.equipeId),i.id?chName(i):'',p.arrivee||'',pos(p.arriveeGps),p.arriveeParNom||'',p.depart||'',pos(p.departGps),p.departParNom||'',
-      String(dureePr(p)).replace('.',','),pauseDeduite(p)?pauseMin():0,String(heuresRap(p)).replace('.',','),p.corrige?'oui':'non',p.motif||''].map(q).join(';');});
+      String(heuresPr(p)).replace('.',','),pauseDeduite(p)&&!p.valideLe?pauseMin():0].concat(LOTS_H.map(([k])=>p.valideLe&&p.lots&&p.lots[k]?String(p.lots[k]).replace('.',','):''),[p.valideLe?p.valideeParNom||'':'',p.corrige?'oui':'non',p.motif||'']).map(q).join(';');});
   try{await S.dl.save({filename:`pointages_semaine_${isoWeek(S.weekStart)}_${iso(S.weekStart)}.csv`,data:'﻿'+head.join(';')+'\r\n'+lines.join('\r\n')});toast('Export enregistré.');}
   catch(e){if(!(e&&e.code==='declined'))toast('Export impossible ici.');}
 }
 
 document.addEventListener('click',ev=>{
-  const t=ev.target.closest&&ev.target.closest('[data-pt-in],[data-pt-out],[data-pt-eq],[data-pt-edit],[data-pt-add],[data-pt-csv]');if(!t)return;
+  const t=ev.target.closest&&ev.target.closest('[data-pt-in],[data-pt-out],[data-pt-eq],[data-pt-val],[data-pt-edit],[data-pt-add],[data-pt-csv]');if(!t)return;
+  if(t.dataset.ptVal){const i=S.I.find(x=>x.id===t.dataset.ptVal);const me=myTech();if(!i||!me)return;
+    validerJour(i,t.hasAttribute('data-pt-eqv')?equipePointage(i).filter(x=>peutPointer(i,x)&&(presDe(i.id,S.today,x.id)||{}).depart).map(x=>x.id):[me.id]);return;}
   if(t.dataset.ptIn||t.dataset.ptOut){const i=S.I.find(x=>x.id===(t.dataset.ptIn||t.dataset.ptOut));const me=myTech();if(!i||!me)return;t.disabled=true;pointer(i,[me.id],t.dataset.ptIn?'arrivee':'depart');return;}
   if(t.dataset.ptEq){pointerEquipe(t.dataset.ptEq);return;}
   if(t.dataset.ptEdit){const p=presences().find(x=>x.id===t.dataset.ptEdit);if(p)presForm(p);return;}
@@ -3349,12 +3465,11 @@ function consoChantier(cid){
 /* Rentabilité d'un chantier (bureau seulement) */
 function renta(cid){
   const cc=S.couts['ch-'+cid]||{};const taux=Number(cc.taux)||tauxDefaut();
-  const rs=S.R.filter(r=>rapChId(r)===cid&&!isSTid(r.techId));const h=rs.reduce((s,r)=>s+r.heures,0);
-  const pres=presences().filter(p=>p.chantierId===cid).reduce((s,p)=>s+dureePr(p),0);
+  const rs=S.H.filter(r=>rapChId(r)===cid&&!isSTid(r.techId));const h=rs.reduce((s,r)=>s+r.heures,0);const lots=lotsSomme(rs);
   const fl=consoTotal(cid);const fourn=fl.reduce((s,x)=>s+(x.total||0),0);const sansPrix=fl.filter(x=>x.total===null).length;
   const devis=Number(cc.devis)||0,st=Number(cc.sousTraitance)||0,autres=Number(cc.autres)||0;
   const mo=h*taux;const couts=mo+fourn+st+autres;const marge=devis-couts;
-  return {cc,taux,rs,h,pres,fl,fourn,sansPrix,devis,st,autres,mo,couts,marge,pct:devis?marge/devis:null};
+  return {cc,taux,rs,h,lots,fl,fourn,sansPrix,devis,st,autres,mo,couts,marge,pct:devis?marge/devis:null};
 }
 function rentaHtml(cid){
   if(!S.owner||S.apercu)return '';const R=renta(cid);
@@ -3367,7 +3482,7 @@ function rentaHtml(cid){
     ${vide?'<div class="muted">Renseigne le montant du devis et le taux horaire pour suivre la marge du chantier. Les heures des rapports et les fournitures saisies s\'ajoutent toutes seules.</div>':`
     <div class="tblw"><table class="tbl rnt-t"><tbody>
      ${lg('<b>Devis HT</b>',R.devis?'<b>'+eur0(R.devis)+'</b>':'<span class="muted">à renseigner</span>')}
-     ${lg('Main d\'oeuvre',eur0(R.mo),`${fmtH(R.h)} × ${R.taux?eur(R.taux)+' de l\'heure':'taux horaire à renseigner'}${R.pres?' · pointé : '+fmtH(Math.round(R.pres*100)/100):''}`)}
+     ${lg('Main d\'oeuvre',eur0(R.mo),`${fmtH(R.h)} × ${R.taux?eur(R.taux)+' de l\'heure':'taux horaire à renseigner'}${R.h?'<br>'+esc(LOTS_H.filter(([k])=>R.lots[k]).map(([k,lb])=>lb+' '+frN(R.lots[k])+' h').concat(R.lots.reste?['à répartir '+frN(R.lots.reste)+' h']:[]).join(' · ')):''}`)}
      ${lg('Fournitures',eur0(R.fourn),R.fl.length?`${R.fl.length} article${R.fl.length>1?'s':''}${R.sansPrix?`, dont ${R.sansPrix} sans prix d'achat`:''}`:'rien de saisi')}
      ${R.st?lg('Sous-traitance',eur0(R.st)):''}${R.autres?lg('Autres achats',eur0(R.autres),esc(R.cc.autresTxt||'')):''}
      ${lg('<b>Total des coûts</b>','<b>'+eur0(R.couts)+'</b>')}
@@ -3391,13 +3506,14 @@ async function rentaXls(cid){
   let X;try{X=await chargerScript(BASE_URL+'xlsx.mini.min.js','XLSX');}catch(e){toast('Pas de réseau : réessaie avec une connexion.');return;}
   const wb=X.utils.book_new();const r2=n=>Math.round((Number(n)||0)*100)/100;
   const syn=[['Rentabilité du chantier',c.nom],['Client',c.client||''],['Édité le',fmtShort(S.today)+'/'+S.today.slice(0,4)],[],
-    ['Poste','Montant HT (€)','Détail'],['Devis',r2(R.devis),''],['Main d\'oeuvre',r2(R.mo),`${qteFr(R.h)} h x ${qteFr(R.taux)} €/h`],['Fournitures',r2(R.fourn),R.sansPrix?R.sansPrix+' article(s) sans prix':''],
-    ['Sous-traitance',r2(R.st),''],['Autres achats',r2(R.autres),R.cc.autresTxt||''],['Total des coûts',r2(R.couts),''],['Marge',r2(R.marge),R.pct===null?'':qteFr(Math.round(R.pct*1000)/10)+' %']];
-  const heures=[['Date','Technicien','Travaux','Heures','Taux (€/h)','Coût (€)']].concat(R.rs.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(r=>{const t=teById(r.techId)||{};const i=S.I.find(x=>x.id===r.interventionId)||{};return [r.date,t.nom||'',i.travaux||'',r2(r.heures),r2(R.taux),r2(r.heures*R.taux)];}));
+    ['Poste','Montant HT (€)','Détail'],['Devis',r2(R.devis),''],['Main d\'oeuvre',r2(R.mo),`${qteFr(R.h)} h x ${qteFr(R.taux)} €/h`]].concat(LOTS_H.map(([k,lb])=>['  dont '+lb,r2(R.lots[k]*R.taux),qteFr(R.lots[k])+' h']),[['  dont à répartir',r2(R.lots.reste*R.taux),qteFr(R.lots.reste)+' h']],[['Fournitures',r2(R.fourn),R.sansPrix?R.sansPrix+' article(s) sans prix':''],
+    ['Sous-traitance',r2(R.st),''],['Autres achats',r2(R.autres),R.cc.autresTxt||''],['Total des coûts',r2(R.couts),''],['Marge',r2(R.marge),R.pct===null?'':qteFr(Math.round(R.pct*1000)/10)+' %']]);
+  const heures=[['Date','Technicien','Travaux','Origine','Heures'].concat(LOTS_H.map(x=>x[1]+' (h)'),['À répartir (h)','Taux (€/h)','Coût (€)'])].concat(R.rs.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(r=>{const t=teById(r.techId)||{};const i=S.I.find(x=>x.id===r.interventionId)||{};const l=lotsSomme([r]);
+    return [r.date,t.nom||'',i.travaux||'',r.src==='pointage'?(r.valide?'pointage validé':'pointage'):'rapport',r2(r.heures)].concat(LOTS_H.map(([k])=>r2(l[k])),[r2(l.reste),r2(R.taux),r2(r.heures*R.taux)]);}));
   const fourn=[['Code article','Désignation','Unité','Quantité','PU achat HT (€)','Total HT (€)']].concat(R.fl.map(x=>[x.c,x.d,x.u,r2(x.q),x.pa===null?'':r2(x.pa),x.total===null?'':r2(x.total)]));
   const detail=[['Date','Saisi par','Code article','Désignation','Unité','Quantité']];S.cs.filter(x=>x.chantierId===cid).sort((a,b)=>a.date.localeCompare(b.date)).forEach(x=>(x.lignes||[]).forEach(l=>detail.push([x.date,x.techId==='bureau'?'Bureau':(teById(x.techId)||{}).nom||'',l.c||'',l.d,l.u||'',r2(l.q)])));
   const ws=(a,w)=>{const s=X.utils.aoa_to_sheet(a);s['!cols']=w.map(x=>({wch:x}));return s;};
-  X.utils.book_append_sheet(wb,ws(syn,[26,18,40]),'Synthèse');X.utils.book_append_sheet(wb,ws(heures,[12,20,34,9,11,11]),'Heures');
+  X.utils.book_append_sheet(wb,ws(syn,[26,18,40]),'Synthèse');X.utils.book_append_sheet(wb,ws(heures,[12,20,34,16,9,11,11,9,9,13,11,11]),'Heures');
   X.utils.book_append_sheet(wb,ws(fourn,[16,46,8,10,15,13]),'Fournitures');X.utils.book_append_sheet(wb,ws(detail,[12,18,16,46,8,10]),'Fournitures par jour');
   const out=X.write(wb,{type:'array',bookType:'xlsx'});const blob=new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   const nom=('Rentabilite '+c.nom+' '+S.today).replace(/[\\/:*?"<>|]+/g,'_')+'.xlsx';
@@ -3497,7 +3613,7 @@ function apercuFin(){if(!S.apercu)return;S.apercu='';S.owner=true;setNotice('ape
 
 /* ---------- Événements ---------- */
 document.addEventListener('click',ev=>{
-  const t=ev.target.closest('[data-plan],[data-plan-new],[data-plan-edit],[data-dt-choix],[data-dt-mes],[data-dt-int],[data-rsv-new],[data-rsv-edit],[data-lever],[data-rec],[data-ouvrir-ch],[data-quitus],[data-vocal],[data-re-new],[data-re-edit],[data-re-pdf],[data-int-pdf],[data-rdv-mail],[data-ent],[data-ent-f],[data-att-new],[data-ent-rdv],[data-ent-abs],[data-ent-edit],[data-ent-new],[data-ct-new],[data-ct-edit],[data-ent-import],[data-att-open],[data-att-send],[data-att-del],[data-apercu],[data-apercu-fin],[data-ent-export],[data-cachet]');
+  const t=ev.target.closest('[data-plan],[data-plan-new],[data-plan-edit],[data-plan-del],[data-dt-choix],[data-dt-mes],[data-dt-int],[data-rsv-new],[data-rsv-edit],[data-lever],[data-rec],[data-ouvrir-ch],[data-quitus],[data-vocal],[data-re-new],[data-re-edit],[data-re-pdf],[data-int-pdf],[data-rdv-mail],[data-ent],[data-ent-f],[data-att-new],[data-ent-rdv],[data-ent-abs],[data-ent-edit],[data-ent-new],[data-ct-new],[data-ct-edit],[data-ent-import],[data-att-open],[data-att-send],[data-att-del],[data-apercu],[data-apercu-fin],[data-ent-export],[data-cachet]');
   if(!t||t.closest('#attx'))return;
   if(t.hasAttribute('data-apercu-fin')){apercuFin();return;}
   if(t.dataset.entF){S.entF.f=t.dataset.entF;render();return;}
@@ -3513,6 +3629,7 @@ document.addEventListener('click',ev=>{
   if(t.dataset.plan){planVue(t.dataset.plan,t.dataset.focus||'');return;}
   if(t.dataset.planNew){planForm(t.dataset.planNew);return;}
   if(t.dataset.planEdit){const p=plById(t.dataset.planEdit);if(p)planForm(p.chantierId,p);return;}
+  if(t.dataset.planDel){planSupprimer(plById(t.dataset.planDel));return;}
   if(t.dataset.dtChoix){dtChoix({cid:t.dataset.dtChoix});return;}
   if(t.dataset.dtMes){const i=S.it.find(x=>x.id===t.dataset.dtMes);if(i)dtChoix({cid:i.chantierId||'',iid:i.id},['mes','cerfa','c15498']);return;}
   if(t.dataset.dtInt){const i=S.it.find(x=>x.id===t.dataset.dtInt);if(i)dtChoix({cid:i.chantierId||'',iid:i.id});return;}
@@ -3607,6 +3724,10 @@ details.orig{font-size:13px;color:var(--muted);margin:2px 0 6px}
 .csq{display:flex;align-items:center;gap:4px}.csq input{width:62px;text-align:center;padding-left:4px;padding-right:4px}
 .csr{display:grid;gap:4px;max-height:270px;overflow:auto;margin-top:6px}.csa{display:grid;gap:2px;text-align:left;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);cursor:pointer;font:inherit}.csa:hover,.csa:focus-visible{border-color:var(--accent)}
 .rnt-t td:first-child{width:34%}.rnt-t td:nth-child(2){white-space:nowrap}.rnt-neg{color:var(--bad)}.rnt-pos{color:var(--ok)}.rnt-j{height:8px;border-radius:5px;background:var(--line);overflow:hidden;margin:10px 0 4px}.rnt-j i{display:block;height:100%;background:var(--ok)}.rnt-j i.neg{background:var(--bad)}
+.pt-v{font-size:13px;color:var(--ok);margin-top:3px}
+.vj{border:1px solid var(--line);border-radius:10px;padding:10px;display:grid;gap:8px;background:var(--surface)}.vj-h{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.vj-g{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}.vj-g label{display:grid;gap:3px;font-size:12px;color:var(--muted);min-width:0}.vj-g input{width:100%;text-align:center;padding-left:2px;padding-right:2px}.vj-g .vj-tot{font-weight:700}
+.vj-r{font-size:13px;min-height:0}.vj-r.warn{color:var(--warn);font-weight:600}
 `;document.head.appendChild(st);})();
 
 /*@ENTRETIENS-FIN*/
@@ -3644,8 +3765,8 @@ document.addEventListener('click',ev=>{
   if(t.dataset.editTech){techForm(teById(t.dataset.editTech));return;}
   if(t.dataset.editCh){closeDrawer();chantierForm(chById(t.dataset.editCh));return;}
   if(t.dataset.editSt){closeDrawer();stForm(teById(t.dataset.editSt));return;}
-  if(t.dataset.hcell){const p=t.dataset.hcell.split('|');const tt=teById(p[0]);const rs=S.R.filter(r=>r.techId===p[0]&&r.date===p[1]);
-    showDrawer(tt?eqColor(tt.equipeId):GREY,(tt?tt.nom:'')+' · '+fmtIso(p[1]),fmtH(rs.reduce((s,r)=>s+r.heures,0)),`<div class="rps">${rs.map(r=>rapHtml(r,{ch:true,travaux:(S.I.find(i=>i.id===r.interventionId)||{}).travaux})).join('')}</div>`);return;}
+  if(t.dataset.hcell){const p=t.dataset.hcell.split('|');const tt=teById(p[0]);const rs=S.R.filter(r=>r.techId===p[0]&&r.date===p[1]);const hs=S.H.filter(h=>h.techId===p[0]&&h.date===p[1]);
+    showDrawer(tt?eqColor(tt.equipeId):GREY,(tt?tt.nom:'')+' · '+fmtIso(p[1]),fmtH(hs.reduce((s,r)=>s+r.heures,0)),`${hs.length?`<section class="pt"><h3>Heures</h3><div class="ptr">${hs.map(h=>{const it=S.I.find(i=>i.id===h.interventionId)||{};return `<div><b>${esc(fmtH(h.heures))}</b><span>${esc(it.id?chName(it):'')}</span><span class="muted">${esc(h.src==='pointage'?(h.p.arrivee?hFr(h.p.arrivee)+' à '+hFr(h.p.depart):'pointage')+(h.valide?' · '+lotsTxt(h.lots):' · à valider'):'rapport')}</span></div>`;}).join('')}</div></section>`:''}${rs.length?`<div class="rps">${rs.map(r=>rapHtml(r,{ch:true,travaux:(S.I.find(i=>i.id===r.interventionId)||{}).travaux})).join('')}</div>`:''}`);return;}
   if(t.dataset.val){setValid(t.dataset.val,true);return;}
   if(t.dataset.unval){setValid(t.dataset.unval,false);return;}
   if(t.dataset.export){exportCsv(t.dataset.export);return;}
