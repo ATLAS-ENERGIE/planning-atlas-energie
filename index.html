@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="48fb043d5da5">
+<meta name="atlas-version" content="157ebc964c6b">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -3407,6 +3407,7 @@ function frequents(tid){const n={};S.cs.forEach(x=>(x.lignes||[]).forEach(l=>{if
   return Object.keys(n).sort((a,b)=>n[b]-n[a]).map(artDe).filter(Boolean);}
 const consoDe=(iid,date,tid)=>S.cs.find(x=>x.id===`${iid}_${date}_${tid}`)||null;
 const ligneTxt=l=>`${qteFr(l.q)}${l.u?' '+l.u:''} ${l.d}`;
+const consoQui=x=>x.source==='demande'?'Demande de '+(x.parNom||(teById(x.techId)||{nom:'?'}).nom):x.source==='liste'?'Liste du bureau'+(x.titre?' : '+x.titre:''):x.techId==='bureau'?'Bureau':(teById(x.techId)||{nom:'?'}).nom;
 
 // Éditeur de lignes d'articles (fournitures, demandes, listes) : recherche dans la liste Batigest, quantités, article hors liste.
 const editeurHtml=titre=>`<div class="fld">${titre}<div id="cs-l" class="csl"></div></div>
@@ -3441,7 +3442,8 @@ function consoForm(iid){
   const st={l:[],modif:false};
   const charger=d=>{const x=consoDe(i.id,d,tid);st.l.splice(0,st.l.length,...(x?(x.lignes||[]).map(l=>Object.assign({},l)):[]));st.modif=false;};charger(d0);
   modal('Fournitures utilisées',`<p style="margin:0"><b>${esc(chName(i))}</b>${i.travaux?' · '+esc(i.travaux):''}</p>
-    <label class="fld" for="cs-d">Jour<input type="date" id="cs-d" name="date" value="${esc(d0)}"></label>${editeurHtml('Utilisé ce jour-là')}`,
+    <label class="fld" for="cs-d">Jour<input type="date" id="cs-d" name="date" value="${esc(d0)}"></label>${editeurHtml('Utilisé ce jour-là')}
+    <p class="muted" style="margin:0">Le matériel des demandes livrées et des listes du bureau est déjà compté : note ici le reste (stock du camion, achat au comptoir…).</p>`,
     async f=>{const d=v(f,'date');if(!isIso(d))return 'Indique le jour.';
       const ok=lignesPropres(st.l).map(l=>({c:l.c,d:l.d,u:l.u,q:l.q}));
       const id=`${i.id}_${d}_${tid}`;const exist=consoDe(i.id,d,tid);
@@ -3519,7 +3521,7 @@ async function rentaXls(cid){
   const heures=[['Date','Technicien','Travaux','Origine','Heures'].concat(LOTS_H.map(x=>x[1]+' (h)'),['À répartir (h)','Taux (€/h)','Coût (€)'])].concat(R.rs.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(r=>{const t=teById(r.techId)||{};const i=S.I.find(x=>x.id===r.interventionId)||{};const l=lotsSomme([r]);
     return [r.date,t.nom||'',i.travaux||'',r.src==='pointage'?(r.valide?'pointage validé':'pointage'):'rapport',r2(r.heures)].concat(LOTS_H.map(([k])=>r2(l[k])),[r2(l.reste),r2(R.taux),r2(r.heures*R.taux)]);}));
   const fourn=[['Code article','Désignation','Unité','Quantité','PU achat HT (€)','Total HT (€)']].concat(R.fl.map(x=>[x.c,x.d,x.u,r2(x.q),x.pa===null?'':r2(x.pa),x.total===null?'':r2(x.total)]));
-  const detail=[['Date','Saisi par','Code article','Désignation','Unité','Quantité']];S.cs.filter(x=>x.chantierId===cid).sort((a,b)=>a.date.localeCompare(b.date)).forEach(x=>(x.lignes||[]).forEach(l=>detail.push([x.date,x.techId==='bureau'?'Bureau':(teById(x.techId)||{}).nom||'',l.c||'',l.d,l.u||'',r2(l.q)])));
+  const detail=[['Date','Saisi par','Code article','Désignation','Unité','Quantité']];S.cs.filter(x=>x.chantierId===cid).sort((a,b)=>a.date.localeCompare(b.date)).forEach(x=>(x.lignes||[]).forEach(l=>detail.push([x.date,consoQui(x),l.c||'',l.d,l.u||'',r2(l.q)])));
   const ws=(a,w)=>{const s=X.utils.aoa_to_sheet(a);s['!cols']=w.map(x=>({wch:x}));return s;};
   X.utils.book_append_sheet(wb,ws(syn,[26,18,40]),'Synthèse');X.utils.book_append_sheet(wb,ws(heures,[12,20,34,16,9,11,11,9,9,13,11,11]),'Heures');
   X.utils.book_append_sheet(wb,ws(fourn,[16,46,8,10,15,13]),'Fournitures');X.utils.book_append_sheet(wb,ws(detail,[12,18,16,46,8,10]),'Fournitures par jour');
@@ -3598,7 +3600,7 @@ async function consoCsv(){
   const head=['Date','Chantier','Client','Code article','Désignation','Unité','Quantité','PU achat HT','Total HT','Saisi par'];
   const lines=[];l.sort((a,b)=>a.date.localeCompare(b.date)).forEach(x=>{const c=chById(x.chantierId)||{};const i=S.I.find(y=>y.id===x.interventionId)||{};
     (x.lignes||[]).forEach(g=>{const p=g.c&&S.prix[g.c];const pa=p&&p[0]!=null?Number(p[0]):null;
-      lines.push([fmtShort(x.date)+'/'+x.date.slice(0,4),c.nom||(i.id?chName(i):''),c.client||'',g.c||'',g.d,g.u||'',String(g.q).replace('.',','),pa===null?'':String(pa).replace('.',','),pa===null?'':String(Math.round(pa*g.q*100)/100).replace('.',','),x.techId==='bureau'?'Bureau':(teById(x.techId)||{}).nom||''].map(q).join(';'));});});
+      lines.push([fmtShort(x.date)+'/'+x.date.slice(0,4),c.nom||(i.id?chName(i):''),c.client||'',g.c||'',g.d,g.u||'',String(g.q).replace('.',','),pa===null?'':String(pa).replace('.',','),pa===null?'':String(Math.round(pa*g.q*100)/100).replace('.',','),consoQui(x)].map(q).join(';'));});});
   const name=`fournitures_${m0}.csv`;const data='﻿'+head.join(';')+'\r\n'+lines.join('\r\n');
   if(S.dl){try{await S.dl.save({filename:name,data});toast('Export enregistré.');}catch(e){if(!(e&&e.code==='declined'))toast('Export impossible ici.');}}
 }
@@ -3641,18 +3643,32 @@ function chOptions(sel,avecDepot){const {l,miens}=chantiersProposes();const toda
 function demandeForm(m){
   const me=myTech();const bureau=S.owner&&!S.apercu;if(!bureau&&(!me||isST(me)))return;
   if(m&&!bureau&&(m.de!==me.id||m.statut!=='recue'))return;
-  const st={l:m?(m.lignes||[]).map(x=>Object.assign({},x)):[],modif:false};
+  const st={l:m?(m.lignes||[]).map(x=>Object.assign({},x)):[],modif:false};const ph={ids:m&&Array.isArray(m.photos)?m.photos.slice():[],files:[]};
   const demain=iso(addDays(parse(S.today),1));
   modal(m?'Modifier la demande de matériel':'Demander du matériel',`
     <div class="two"><label class="fld" for="dm-c">Chantier<select id="dm-c" name="chantierId">${chOptions(m?m.chantierId||'':undefined,true)}</select></label><label class="fld" for="dm-d">Il me le faut pour le<input type="date" id="dm-d" name="pourLe" value="${esc(m?m.pourLe||'':demain)}"></label></div>
     <label class="mt-c" for="dm-u"><input type="checkbox" id="dm-u" name="urgent" ${m&&m.urgent?'checked':''}> Urgent</label>
     ${editeurHtml('Matériel demandé')}
-    <label class="fld" for="dm-n">Précisions<textarea id="dm-n" name="note" rows="2" maxlength="600" placeholder="Marque, dimension, à livrer sur le chantier ou à récupérer au dépôt…">${esc(m?m.note||'':'')}</textarea></label>`,
-    async f=>{const lignes=lignesPropres(st.l).map(l=>({c:l.c,d:l.d,u:l.u,q:l.q}));if(!lignes.length)return 'Ajoute au moins un article.';
+    <label class="fld" for="dm-n">Précisions<textarea id="dm-n" name="note" rows="2" maxlength="600" placeholder="Marque, dimension, à livrer sur le chantier ou à récupérer au dépôt…">${esc(m?m.note||'':'')}</textarea></label>
+    ${S.assets?`<div class="fld">Photos (pièce à remplacer, plaque signalétique…)<div id="dm-ph"></div><label class="btn" for="dm-f" style="justify-self:start">+ Prendre ou ajouter une photo</label><input type="file" id="dm-f" accept="image/*" multiple hidden></div>`:''}`,
+    async f=>{const lignes=lignesPropres(st.l).map(l=>({c:l.c,d:l.d,u:l.u,q:l.q}));if(!lignes.length&&!ph.ids.length&&!ph.files.length)return 'Ajoute au moins un article ou une photo.';
+      if(!lignes.length&&!v(f,'note'))return 'Ajoute un article, ou décris ce qu\'il te faut dans « Précisions ».';
       const le=new Date().toISOString();const pourLe=v(f,'pourLe');if(pourLe&&!isIso(pourLe))return 'Date invalide.';
-      const o=Object.assign({},m?sansId(m):{type:'demande',de:me.id,deNom:me.nom,statut:'recue',le,historique:[{s:'recue',le,par:me.nom}]},{chantierId:v(f,'chantierId'),pourLe,urgent:f.elements.urgent.checked,note:v(f,'note'),lignes,maj:le});
-      const ok=await write(m?coll('materiel').doc(m.id):coll('materiel').doc(),o);if(ok)toast(m?'Demande modifiée.':'Demande envoyée au bureau.');return ok?true:undefined;},
+      const ids=ph.ids.slice();const lieu=(chById(v(f,'chantierId'))||{}).nom||'Demande de matériel';
+      for(let k=0;k<ph.files.length;k++){toast(`Envoi des photos ${k+1}/${ph.files.length}…`,true);
+        try{const b=await compress(ph.files[k],horodatage(ph.files[k],lieu));if(!b)continue;ids.push((await S.assets.upload(b,{type:'image/jpeg'})).id);}
+        catch(x){hideToast();return /hors ligne/.test(String(x&&(x.message||x.code)))?'Pas de réseau pour envoyer les photos : réessaie quand tu as du réseau.':'Envoi de la photo impossible. Réessaie.';}}
+      hideToast();ph.files=[];
+      const o=Object.assign({},m?sansId(m):{type:'demande',de:me.id,deNom:me.nom,statut:'recue',le,historique:[{s:'recue',le,par:me.nom}]},{chantierId:v(f,'chantierId'),pourLe,urgent:f.elements.urgent.checked,note:v(f,'note'),lignes,photos:ids,maj:le});
+      const ok=await write(m?coll('materiel').doc(m.id):coll('materiel').doc(),o);
+      if(ok){if(m&&S.assets)(m.photos||[]).filter(id=>ids.indexOf(id)<0).forEach(id=>S.assets.delete(id).catch(()=>{}));toast(m?'Demande modifiée.':'Demande envoyée au bureau.');}return ok?true:undefined;},
     {submit:m?'Enregistrer':'Envoyer au bureau',extra:m&&!bureau?'<button type="button" class="btn danger" id="dm-x">Annuler la demande</button>':'',onReady:f=>{editeurLignes(f,st,bureau?'bureau':me.id);
+      const box=f.querySelector('#dm-ph'),inp=f.querySelector('#dm-f');
+      const peindrePh=()=>{if(!box)return;box.innerHTML=ph.ids.length||ph.files.length?`<div class="ph">${ph.ids.map(id=>`<span class="th"><img src="${blob(id)}" alt="Photo"><span class="rm" data-rmid="${esc(id)}" role="button" aria-label="Retirer la photo">×</span></span>`).join('')}${ph.files.map((x,k)=>`<span class="th"><img src="${URL.createObjectURL(x)}" alt="Nouvelle photo"><span class="rm" data-rmf="${k}" role="button" aria-label="Retirer la photo">×</span></span>`).join('')}</div>`:'';};
+      if(box)box.addEventListener('click',ev=>{const a=ev.target.closest('[data-rmid]'),b=ev.target.closest('[data-rmf]');if(a)ph.ids=ph.ids.filter(x=>x!==a.dataset.rmid);if(b)ph.files.splice(Number(b.dataset.rmf),1);if(a||b)peindrePh();});
+      if(inp)inp.addEventListener('change',()=>{const add=[].slice.call(inp.files||[]).filter(x=>/^image\//.test(x.type)||/\.(jpe?g|png|webp|heic)$/i.test(x.name));inp.value='';
+        const place=4-ph.ids.length-ph.files.length;if(add.length>place)toast('4 photos au plus par demande.');ph.files=ph.files.concat(add.slice(0,Math.max(0,place)));peindrePh();});
+      peindrePh();
       const x=f.querySelector('#dm-x');if(x)x.onclick=()=>confirmBox('Annuler la demande','Annuler cette demande de matériel ?','Annuler la demande',async()=>{const le=new Date().toISOString();
         await write(coll('materiel').doc(m.id),Object.assign(sansId(m),{statut:'annulee',maj:le,historique:(m.historique||[]).concat([{s:'annulee',le,par:me.nom}])}));});}});
 }
@@ -3717,7 +3733,8 @@ function demCarte(m,bureau){
     :(m.statut==='recue'?`<button class="btn" type="button" data-mat-dem="${esc(m.id)}">Modifier ou annuler</button>`:['prete','commandee'].indexOf(m.statut)>=0?`<button class="btn ${m.statut==='prete'?'primary':''}" type="button" data-mat-recu="${esc(m.id)}">J'ai récupéré le matériel</button>`:'');
   return `<article class="mtc ${m.urgent&&['recue','commandee'].indexOf(m.statut)>=0?'urg':''}"><div class="mth"><div><b>${esc(bureau?(m.deNom||'?'):matCh(m))}</b>${bureau?`<div class="muted">${esc(matCh(m))}</div>`:''}</div><div class="row" style="gap:6px;align-items:center">${m.urgent?'<b class="st bad">Urgent</b>':''}${matTag(m.statut)}</div></div>
     <div class="muted">Demandé le ${esc(matDate(m.le))}${m.pourLe?` · pour le <b>${esc(fmtIso(m.pourLe))}</b>`:''}${h&&h.s!=='recue'?` · ${esc((MAT_ST[h.s]||[''])[0].toLowerCase())} le ${esc(matDate(h.le))}`:''}</div>
-    ${matLignes(m.lignes)}${m.note?`<p class="mtn">${esc(m.note)}</p>`:''}${m.reponse?`<p class="mtr"><b>Bureau :</b> ${esc(m.reponse)}</p>`:''}
+    ${matLignes(m.lignes)}${m.note?`<p class="mtn">${esc(m.note)}</p>`:''}${(m.photos||[]).length?photosHtml(m.photos):''}${m.reponse?`<p class="mtr"><b>Bureau :</b> ${esc(m.reponse)}</p>`:''}
+    ${bureau&&m.statut==='livree'&&m.chantierId?'<div class="muted">Compté dans les fournitures du chantier.</div>':''}
     ${act?`<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">${act}</div>`:''}</article>`;
 }
 function listeCarte(m,bureau){
@@ -3727,6 +3744,7 @@ function listeCarte(m,bureau){
     ${m.note?`<p class="mtn">${esc(m.note)}</p>`:''}
     <div class="mtk">${l.map((x,k)=>bureau?`<div class="${x.pris?'pris':''}"><span class="ck" aria-hidden="true">${x.pris?'✓':''}</span><span><b>${esc(qteFr(x.q))}${x.u?' '+esc(x.u):''}</b> ${esc(x.d)}${x.pris&&x.prisPar?` <span class="muted">pris par ${esc(x.prisPar)}</span>`:''}</span></div>`
       :`<label class="${x.pris?'pris':''}" for="mk-${esc(m.id)}-${k}"><input type="checkbox" id="mk-${esc(m.id)}-${k}" data-mat-ck="${esc(m.id)}:${k}" ${x.pris?'checked':''}><span><b>${esc(qteFr(x.q))}${x.u?' '+esc(x.u):''}</b> ${esc(x.d)}${x.c?` <span class="muted">${esc(x.c)}</span>`:''}</span></label>`).join('')}</div>
+    ${bureau&&n&&m.chantierId?`<div class="muted">${n===1?'1 article pris est compté':n+' articles pris sont comptés'} dans les fournitures du chantier.</div>`:''}
     <div class="row" style="gap:8px;flex-wrap:wrap">${bureau?`<button class="btn" type="button" data-mat-liste="${esc(m.id)}">Modifier</button>`:n<l.length?`<button class="btn primary" type="button" data-mat-tout="${esc(m.id)}">Tout est pris</button>`:''}</div></article>`;
 }
 function materielTech(){
@@ -3759,7 +3777,7 @@ function fourniPrisesHtml(){
   const l=S.cs.filter(x=>x.date>=d0&&(!F.ch||x.chantierId===F.ch)&&(!F.t||x.techId===F.t)).sort((a,b)=>b.date.localeCompare(a.date)||String(b.le).localeCompare(String(a.le)));
   const prix=x=>(x.lignes||[]).reduce((s,g)=>{const p=g.c&&S.prix[g.c];return s+(p&&p[0]!=null?Number(p[0])*g.q:0);},0);
   const tot=l.reduce((s,x)=>s+prix(x),0);const chs=S.ch.filter(c=>S.cs.some(x=>x.chantierId===c.id)).sort((a,b)=>String(a.nom).localeCompare(String(b.nom)));
-  const qui=x=>x.techId==='bureau'?'Bureau':(teById(x.techId)||{nom:'?'}).nom;const gens=techs().filter(t=>!isST(t)&&S.cs.some(x=>x.techId===t.id));
+  const qui=consoQui;const gens=techs().filter(t=>!isST(t)&&S.cs.some(x=>x.techId===t.id));
   return `<section class="box wide"><div class="box-h"><h2>Fournitures prises sur les chantiers</h2><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary" type="button" data-cb-add>+ Ajouter des fournitures</button><button class="btn" type="button" data-conso-csv>Exporter le mois</button></div></div>
     <div class="row mt-p" style="gap:8px;flex-wrap:wrap">
       <select data-fp="p" aria-label="Période">${[['7','7 derniers jours'],['30','30 derniers jours'],['90','3 derniers mois'],['mois','Ce mois-ci']].map(([k,t])=>`<option value="${k}" ${F.p===k?'selected':''}>${t}</option>`).join('')}</select>
