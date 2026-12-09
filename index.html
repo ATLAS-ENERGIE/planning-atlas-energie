@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="0e3db873e089">
+<meta name="atlas-version" content="8b9ed98b4d28">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -3105,7 +3105,8 @@ function peutPointer(i,t){const me=myTech();if(S.owner&&!S.apercu)return true;if
   if(t.id===me.id&&modePointage(i)!=='chef')return true;
   return estChef()&&((!!me.equipeId&&me.equipeId===t.equipeId)||assignedTo(i,me));}
 
-function position(){return new Promise(ok=>{if(!navigator.geolocation){ok({err:'indispo'});return;}let fini=false;
+const gpsOn=()=>!(S.reg&&S.reg.pointageGps===false);
+function position(){return new Promise(ok=>{if(!gpsOn()){ok({err:'off'});return;}if(!navigator.geolocation){ok({err:'indispo'});return;}let fini=false;
   const fin=v=>{if(fini)return;fini=true;clearTimeout(t);ok(v);};const t=setTimeout(()=>fin({err:'delai'}),12000);
   try{navigator.geolocation.getCurrentPosition(p=>fin({lat:Math.round(p.coords.latitude*1e6)/1e6,lng:Math.round(p.coords.longitude*1e6)/1e6,prec:Math.round(p.coords.accuracy||0)}),
     e=>fin({err:e&&e.code===1?'refus':'indispo'}),{enableHighAccuracy:true,timeout:10000,maximumAge:60000});}catch(x){fin({err:'indispo'});}});}
@@ -3133,7 +3134,7 @@ async function pointer(i,ids,sens){
     res[await envoyerPr(prId(i.id,S.today,tid),data)]++;}
   hideToast();render();
   const qui=ids.length>1?(res.ok+res.attente)+' technicien'+(res.ok+res.attente>1?'s':''):'';
-  const gtx=g&&g.err?(g.err==='refus'?' La position n\'a pas été autorisée sur ce téléphone.':' Position introuvable pour l\'instant.'):'';
+  const gtx=g&&g.err&&g.err!=='off'?(g.err==='refus'?' La position n\'a pas été autorisée sur ce téléphone.':' Position introuvable pour l\'instant.'):'';
   if(res.droits)toast('Pointage refusé : ce technicien ne peut pas être pointé par toi.');
   else if(res.attente)toast(`Pointage gardé sur le téléphone à ${hFr(h)}${qui?' ('+qui+')':''}. Il part dès que le réseau revient.${gtx}`);
   else if(res.ok)toast(`${sens==='arrivee'?'Arrivée pointée':'Départ pointé'} à ${hFr(h)}${qui?' pour '+qui:''}.${res.deja?' '+res.deja+' déjà arrivé'+(res.deja>1?'s':'')+'.':''}${gtx}`);
@@ -3168,7 +3169,7 @@ function pointerEquipe(iid){
   const ligne=t=>{const p=presDe(i.id,S.today,t.id);return `<label class="ptq" for="pq-${esc(t.id)}"><input type="checkbox" id="pq-${esc(t.id)}" name="pq" value="${esc(t.id)}" checked><span><b>${esc(t.nom)}</b><span class="muted">${p?esc(prTexte(p))+(p.attente?' · en attente de réseau':''):'Pas encore pointé'}</span></span></label>`;};
   modal('Pointer l\'équipe',`<p style="margin:0"><b>${esc(chName(i))}</b> · ${esc(fmtIso(S.today))}</p>
     <div class="ptl">${gens.map(ligne).join('')}</div>
-    <p class="muted" style="margin:0">L'heure et la position de ton téléphone sont enregistrées pour les personnes cochées. Une arrivée déjà pointée n'est pas changée.</p>`,
+    <p class="muted" style="margin:0">L'heure${gpsOn()?' et la position':''} de ton téléphone ${gpsOn()?'sont enregistrées':'est enregistrée'} pour les personnes cochées. Une arrivée déjà pointée n'est pas changée.</p>`,
     async f=>{const ids=[].slice.call(f.querySelectorAll('input[name="pq"]:checked')).map(c=>c.value);if(!ids.length)return 'Coche au moins une personne.';await pointer(i,ids,'arrivee');return true;},
     {submit:'Arrivée maintenant',extra:'<button type="button" class="btn" id="pq-dep">Départ maintenant</button>',onReady:f=>{
       f.querySelector('#pq-dep').onclick=async ev=>{const ids=[].slice.call(f.querySelectorAll('input[name="pq"]:checked')).map(c=>c.value);if(!ids.length){$('#dlgErr').textContent='Coche au moins une personne.';return;}
@@ -3196,7 +3197,7 @@ function pointagesInter(i){
 }
 
 /* Onglet Heures (bureau) : pointages de la semaine, comparés aux heures des rapports */
-const lienGps=(g,bur)=>bur&&!g?'<span class="muted">saisi par le bureau</span>':g&&g.lat!=null?`<a href="https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lng}" target="_blank" rel="noopener">carte</a>${g.prec?` <span class="muted">±${g.prec} m</span>`:''}`:(g&&g.err==='refus'?'<span class="muted">position refusée</span>':'<span class="muted">sans position</span>');
+const lienGps=(g,bur)=>bur&&!g?'<span class="muted">saisi par le bureau</span>':g&&g.lat!=null?`<a href="https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lng}" target="_blank" rel="noopener">carte</a>${g.prec?` <span class="muted">±${g.prec} m</span>`:''}`:(g&&g.err==='refus'?'<span class="muted">position refusée</span>':g&&g.err==='off'?'':'<span class="muted">sans position</span>');
 const retard=(p,s)=>{if(!p[s+'Le']||!p.recuLe)return '';const ms=new Date(p.recuLe)-new Date(p[s+'Le']);return ms>20*60000?` <span class="muted">reçu à ${esc(hFr(hhmm(new Date(p.recuLe))))}</span>`:'';};
 function prSemaine(){const d0=iso(S.weekStart),d1=iso(addDays(S.weekStart,6));const f=S.filtre,fv=f.slice(2);
   return presences().filter(p=>p.date>=d0&&p.date<=d1).filter(p=>{const t=teById(p.techId);if(f[0]==='e')return t&&t.equipeId===fv;if(f[0]==='t')return p.techId===fv;return true;})
@@ -3212,6 +3213,7 @@ function pointagesHtml(){
       <td class="num hrs">${d?fmtH(d):'-'}</td><td class="num hrs">${hr?fmtH(hr):'-'}</td><td class="num ${Math.abs(ec)>=0.5?'pt-ecart':''}">${ec?(ec>0?'+':'')+fmtH(ec):'-'}</td>
       <td>${p.corrige?'<span class="muted">corrigé</span> ':''}<button type="button" class="linkish" data-pt-edit="${esc(p.id)}">Modifier</button></td></tr>`;}).join('');
   return `<section class="box wide"><div class="box-h"><h2>Pointages sur chantier</h2><div class="row">
+      <label class="muted" for="pt-gps" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="pt-gps" data-pt-gps ${gpsOn()?'checked':''}>Position GPS</label>
       <label class="muted" for="pt-pause" style="display:flex;gap:6px;align-items:center">Pause déduite<select id="pt-pause" data-pt-pause>${[[0,'aucune'],[30,'30 min'],[45,'45 min'],[60,'1 h']].map(([v,l])=>`<option value="${v}" ${ps===v?'selected':''}>${l}</option>`).join('')}</select></label>
       <button class="btn" type="button" data-pt-add>+ Ajouter un pointage</button>${S.dl&&l.length?'<button class="btn" type="button" data-pt-csv>Exporter les pointages</button>':''}</div></div>
     <div class="tblw"><table class="tbl ht"><thead><tr><th>Jour</th><th>Technicien</th><th>Chantier</th><th>Arrivée</th><th>Départ</th><th class="num">Présence</th><th class="num">Rapport</th><th class="num">Écart</th><th></th></tr></thead>
@@ -3265,6 +3267,8 @@ document.addEventListener('click',ev=>{
   if(t.hasAttribute('data-pt-add')){presForm(null);return;}
   if(t.hasAttribute('data-pt-csv')){exportPointages();return;}
 });
+document.addEventListener('change',ev=>{const c=ev.target.closest&&ev.target.closest('[data-pt-gps]');if(!c||!S.owner)return;
+  write(coll('reglages').doc('general'),Object.assign({},S.reg,{pointageGps:c.checked}),'plan').then(ok=>{if(ok)toast(c.checked?'La position est enregistrée à chaque pointage.':'Les pointages n\'enregistrent plus la position.');});});
 document.addEventListener('change',ev=>{const s=ev.target.closest&&ev.target.closest('[data-pt-pause]');if(!s||!S.owner)return;
   write(coll('reglages').doc('general'),Object.assign({},S.reg,{pausePointage:Number(s.value)||0}),'plan').then(ok=>{if(ok)toast('Pause enregistrée.');});});
 
