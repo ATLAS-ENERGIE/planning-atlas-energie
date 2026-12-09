@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="atlas-version" content="157ebc964c6b">
+<meta name="atlas-version" content="d53bb4f212c7">
 <meta name="theme-color" content="#e2550f">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=4">
@@ -3230,7 +3230,7 @@ const frN=n=>(Math.round((Number(n)||0)*100)/100).toLocaleString('fr-FR');
 function lotsTxt(l,h){const t=LOTS_H.filter(([k])=>l&&Number(l[k])>0).map(([k,lb])=>lb+' '+frN(l[k])+' h');return (h!=null?fmtH(Number(h))+(t.length?' : ':''):'')+t.join(', ');}
 function lotDefaut(i){const c=chOf(i)||{};
   const tx=[i.travaux,eqName(teamOf(i)),c.nom].map(x=>String(x||'').toLowerCase());
-  const RE=[['clim',/clim|\bpac\b|pompe [àa] chaleur|split|frigo|gainable|\bdrv\b|\bvrv\b/],['sanitaire',/sanit|plomb|\bwc\b|douche|lavabo|[ée]vier|ballon|\becs\b|eau chaude|eau froide|adduction/],['vmc',/vmc|ventil|extract|\bcta\b|d[ée]senfum/],['chauffage',/chauff|chaudi|radiat|plancher|sous-station|br[uû]leur/]];
+  const RE=[['chauffage',/air.?eau|chaudi|plancher chauffant|radiat/],['clim',/clim|\bpac\b|pompe [àa] chaleur|split|frigo|gainable|\bdrv\b|\bvrv\b/],['sanitaire',/sanit|plomb|\bwc\b|douche|lavabo|[ée]vier|ballon|\becs\b|eau chaude|eau froide|adduction/],['vmc',/vmc|ventil|extract|\bcta\b|d[ée]senfum/],['chauffage',/chauff|chaudi|radiat|plancher|sous-station|br[uû]leur/]];
   for(const t of tx)for(const [k,re] of RE)if(re.test(t))return k;return 'chauffage';}
 // Heures retenues d'un pointage : celles validées, sinon départ moins arrivée (moins la pause).
 function heuresPr(p){if(p&&p.valideLe&&p.heures!=null&&isFinite(Number(p.heures)))return Math.max(0,Math.min(24,Number(p.heures)));return dureePr(p);}
