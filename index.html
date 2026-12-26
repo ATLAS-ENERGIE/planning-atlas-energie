@@ -309,6 +309,7 @@ body{background:var(--paper)}
   .tab[aria-selected="true"] .tl{font-weight:700}
   .tab .n{position:absolute;top:-3px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;margin:0!important;border-radius:9px;font-size:11px;font-weight:700;line-height:18px;box-shadow:0 0 0 2px #fff}
   .toast,#atlas-toast,#atlas-dem{bottom:calc(84px + env(safe-area-inset-bottom))!important}
+  .doc{flex-wrap:wrap}.doc .dx{flex:1 1 0;min-width:150px}.doc>.row{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
   body{padding-bottom:calc(84px + env(safe-area-inset-bottom))!important}
 }
 #tabsheet{position:fixed;inset:0;z-index:45;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(10,14,15,.42);animation:tsf .15s ease-out}
@@ -383,8 +384,12 @@ function rpc(fn){const args=[].slice.call(arguments,1);
 /* Copie locale du planning : l'appli s'ouvre tout de suite avec la dernière version reçue, puis se met à jour en arrière-plan. */
 const CK='atlas-cache',MK='atlas-moi';
 function oublier(){LS.set(CK,'');LS.set(MK,'');}
+// Données personnelles gardées sur l'appareil (copie du planning, signature, envois en attente, plans) : effacées à la déconnexion.
+const GARDER_LOCAL=['atlas-dev','atlas-lang','atlas-entree','atlas-logo-pdf'];
+function effacerLocal(){try{Object.keys(localStorage).forEach(k=>{if(k.indexOf('atlas-')===0&&GARDER_LOCAL.indexOf(k)<0)localStorage.removeItem(k);});}catch(e){}
+  try{sessionStorage.clear();}catch(e){}try{if(window.caches)caches.delete('atlas-plans');}catch(e){}}
 function garderMoi(m){if(!token||!m)return;const o=Object.assign({},m);delete o.token;o.k=token.slice(0,16);LS.set(MK,JSON.stringify(o));}
-function perdu(){LS.set('atlas-token','');oublier();ME=null;location.reload();}
+function perdu(){LS.set('atlas-token','');oublier();effacerLocal();ME=null;location.reload();}
 const clean=e=>String((e&&e.message)||e||'').replace(/^.*Exception:\s*/,'').replace(/^Error:\s*/,'');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -422,6 +427,7 @@ body{padding-bottom:24px}
 #atlas-setup .lang select{width:auto;padding:6px 8px;font-size:14px}
 #atlas-setup .sect{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:8px}
 #atlas-setup .sect h3{margin:0;font:700 15px var(--f-display)}
+#atlas-setup .rgpd p{margin:0;line-height:1.45;font-size:14px}#atlas-setup .rgpd{gap:10px}
 .atlas-lecture #addInter,.atlas-lecture [data-add-day],.atlas-lecture [data-new-eq],.atlas-lecture [data-new-ch],.atlas-lecture [data-new-tech],.atlas-lecture [data-new-acces],.atlas-lecture [data-edit-inter],.atlas-lecture [data-del-inter],.atlas-lecture #delEx,.atlas-lecture [data-export],.atlas-lecture [data-liberer],.atlas-lecture #an-cle,.atlas-lecture [data-new-rap],.atlas-lecture [data-new-st],.atlas-lecture [data-doc-del],.atlas-lecture [data-stvis],.atlas-lecture [data-add-ch],.atlas-lecture [data-edit-ch],.atlas-lecture [data-ct-new],.atlas-lecture [data-ct-edit],.atlas-lecture [data-ent-new],.atlas-lecture [data-ent-edit],.atlas-lecture [data-ent-import],.atlas-lecture [data-cachet],.atlas-lecture [data-att-del],.atlas-lecture [data-apercu]{display:none!important}
 .chtop{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:2px 0 6px}
 .chq{flex:1 1 260px;max-width:460px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:16px;background:var(--surface);color:var(--ink)}
@@ -709,13 +715,35 @@ function parametres(){
     <div class="sect"><h3>Cet appareil</h3><p>${PHONE?'Téléphone':'Ordinateur ou tablette'}${STANDALONE?' · appli installée':''}${mode==='bureau'&&PHONE?' · sur téléphone, le bureau consulte et valide les heures ; la création et les modifications se font sur ordinateur.':''}</p>
       ${!STANDALONE&&installEvt?'<div class="row"><button class="btn" type="button" id="pa-i">Installer l\'appli</button></div>':''}
       ${!PHONE&&!IOS&&/Windows/.test(UA)&&CFG.api?'<div class="row"><a class="btn" href="Planning-Atlas-Windows.exe" download>Télécharger le logiciel Windows</a></div>':''}</div>
+    <div class="sect"><h3>Mes données personnelles</h3><p>Ce que l'appli garde sur toi, pourquoi, combien de temps, et tes droits.</p>
+      <div class="row"><button class="btn" type="button" id="pa-rgpd">Lire l'information</button><button class="btn" type="button" id="pa-dl">Télécharger mes données</button></div>
+      ${mode==='bureau'?`<p style="margin-top:10px">Demande d'un salarié (droit d'accès) : exporter ses données.</p><div class="row"><select id="pa-ex"><option value="">Choisir</option>${((store.cols.techniciens||{}).docs||[]).filter(x=>x.data&&x.data.nom).sort((a,b)=>String(a.data.nom).localeCompare(String(b.data.nom))).map(x=>`<option value="${esc(x.id)}">${esc(x.data.nom)}</option>`).join('')}</select><button class="btn" type="button" id="pa-exb">Exporter</button></div>`:''}</div>
     <div class="sect"><h3>Compte</h3><p>${esc(ME?ME.nom||ME.mail:'')}${ME&&ME.mail?' · <span translate="no">'+esc(ME.mail)+'</span>':''}</p>
       <div class="row"><button class="btn" type="button" id="pa-x">Fermer</button><button class="btn" type="button" id="pa-out">Se déconnecter</button></div></div>`);
   d.querySelector('#pa-lang').onchange=e=>changerLangue(e.target.value);
   d.querySelector('#pa-x').onclick=()=>closeUi();
-  d.querySelector('#pa-out').onclick=async()=>{if(!confirm('Se déconnecter de cet appareil ?'))return;try{await rpc('deconnecter',token);}catch(e){}LS.set('atlas-token','');oublier();location.reload();};
+  d.querySelector('#pa-out').onclick=async()=>{const att=(typeof outbox!=='undefined'?outbox.length:0)+JSON.parse(LS.get('atlas-pointages-attente')||'[]').length;
+    if(!confirm(att?`Attention : ${att} modification${att>1?'s':''} pas encore envoyée${att>1?'s':''} (pas de réseau) sera perdue. Se déconnecter quand même ?`:'Se déconnecter de cet appareil ? Les données du planning gardées sur cet appareil seront effacées.'))return;
+    try{await rpc('deconnecter',token);}catch(e){}LS.set('atlas-token','');oublier();effacerLocal();location.reload();};
+  d.querySelector('#pa-rgpd').onclick=()=>infoRgpd(()=>parametres());
+  const dl=(o,nom)=>{const b=new Blob([JSON.stringify(o,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=nom;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);};
+  d.querySelector('#pa-dl').onclick=async()=>{try{dl(await rpc('mesDonnees','',token),'mes-donnees-planning-atlas.json');toast('Fichier téléchargé.');}catch(e){toast(msg(e));}};
+  const exb=d.querySelector('#pa-exb');if(exb)exb.onclick=async()=>{const id=d.querySelector('#pa-ex').value;if(!id)return;try{const o=await rpc('mesDonnees',id,token);dl(o,'donnees-'+String((o.personne&&o.personne.nom)||id).replace(/[^\wÀ-ÿ-]+/g,'-')+'.json');toast('Fichier téléchargé.');}catch(e){toast(msg(e));}};
   const n=d.querySelector('#pa-n');if(n)n.onclick=async()=>{const ok=await activerNotifs(true);if(ok){try{const k=await rpc('testNotif',token);toast(k?'Notification de test envoyée.':'Notifications activées.');}catch(e){toast(msg(e));}}closeUi();};
   const i=d.querySelector('#pa-i');if(i)i.onclick=async()=>{if(!installEvt)return;installEvt.prompt();try{await installEvt.userChoice;}catch(e){}installEvt=null;closeUi();majBar();};
+}
+function infoRgpd(fin){
+  const d=ui(`<h2>Tes données dans l'appli</h2>
+    <div class="sect rgpd"><p><b>Qui.</b> Atlas Énergie SARL (Reding) est responsable de ces données.</p>
+    <p><b>Pourquoi.</b> Organiser les chantiers et le planning, décompter les heures pour la paie, suivre les rapports, les fournitures et le matériel. Base : ton contrat (de travail ou de sous-traitance) et les obligations de l'employeur sur le temps de travail.</p>
+    <p><b>Quelles données.</b> Nom, équipe, téléphone et mail professionnels, interventions, heures d'arrivée et de départ, rapports, photos de chantier, demandes de matériel.</p>
+    <p><b>Position GPS.</b> Prise seulement au moment où tu pointes ton arrivée ou ton départ, jamais en continu. Elle montre que le pointage a été fait sur le chantier. Arrondie à environ 10 m, visible par toi et le bureau seulement, effacée au bout de 2 mois. Le bureau peut la désactiver.</p>
+    <p><b>Qui voit quoi.</b> Le bureau voit tout. Ton chef d'équipe voit les pointages de son équipe, sans la position. Tes collègues voient le planning, les chantiers et les rapports. Les prix et la rentabilité restent au bureau.</p>
+    <p><b>Combien de temps.</b> Heures et pointages : 5 ans. Position GPS : 2 mois. Connexion inutilisée : 4 mois. Ton compte et ton téléphone sont effacés quand tu quittes le planning. À la déconnexion, les données gardées sur l'appareil sont effacées.</p>
+    <p><b>Où.</b> Chez Google (données, photos, mails de connexion, traduction), Firebase de Google (notifications) et GitHub (l'appli). La dictée vocale passe par la reconnaissance vocale du téléphone.</p>
+    <p><b>Tes droits.</b> Accès, rectification, effacement dans la limite des obligations légales, limitation et opposition. Télécharge tes données dans Paramètres, ou écris à <span translate="no">contact@atlas-energie.fr</span>. Tu peux aussi saisir la CNIL (cnil.fr).</p></div>
+    <div class="row"><button class="btn primary" type="button" id="rg-ok">J'ai compris</button></div>`);
+  d.querySelector('#rg-ok').onclick=()=>{try{if(uid)LS.set('atlas-rgpd-'+uid.slice(0,16),'1');}catch(e){}closeUi();if(fin)fin();};
 }
 /* Bureau sur téléphone : consultation et validation seulement */
 const BLOQUE='[data-ct-new],[data-ct-edit],[data-ent-new],[data-ent-edit],[data-ent-import],[data-cachet],[data-att-del],[data-apercu],[data-stvis],[data-add-ch],[data-edit-ch],[data-new-st],[data-edit-st],[data-doc-del],[data-edit-inter],[data-del-inter],[data-add-day],[data-edit-eq],[data-edit-tech],[data-edit-ch],[data-new-eq],[data-new-ch],[data-new-tech],[data-new-acces],[data-edit-acces],[data-liberer],[data-export],#delEx,#addInter,[data-new-rap],[data-edit-rap]';
@@ -731,7 +759,7 @@ async function setup(){
   let inf=null;
   for(let k=0;!inf;k++){try{inf=await rpc('info');}catch(e){ui(`<h2>Connexion…</h2><p>Le planning n'arrive pas à joindre Google. Vérifie la connexion internet du téléphone.</p><p class="err">${esc(clean(e))}</p>`);await new Promise(r=>setTimeout(r,Math.min(15000,2000+k*1000)));}}
   if(token){for(let k=0;k<3&&!me;k++){try{me=await rpc('moi',token);if(!me)break;}catch(e){await new Promise(r=>setTimeout(r,1500));}}}
-  if(!me){LS.set('atlas-token','');token='';oublier();if(CFG.api&&IOS&&!STANDALONE)await ecranInstallIos();me=await ecranConnexion();}
+  if(!me){const avait=!!token;LS.set('atlas-token','');token='';oublier();if(avait)effacerLocal();if(CFG.api&&IOS&&!STANDALONE)await ecranInstallIos();me=await ecranConnexion();}
   garderMoi(me);
   }
   ME=me;mode=me.role==='bureau'?'bureau':'tech';uid=me.uid;window.__atlasMoi=me;
@@ -758,6 +786,7 @@ async function setup(){
   try{if(sessionStorage.getItem('atlas-maj')){sessionStorage.removeItem('atlas-maj');setTimeout(()=>toast('Appli mise à jour.'),600);}}catch(e){}
   setTimeout(verifVersion,8000);
   ready();
+  if(uid&&!LS.get('atlas-rgpd-'+uid.slice(0,16)))setTimeout(()=>{if(!document.getElementById('atlas-setup'))infoRgpd();},900);
   if(copie){
     const b=bar.querySelector('#ab-s');b.classList.add('spin');
     sync().finally(()=>b.classList.remove('spin'));
@@ -1706,7 +1735,7 @@ function techForm(t){
    <div class="two"><label class="fld" for="t-t">Téléphone (sert à se connecter à l'appli)<input type="tel" id="t-t" name="tel" maxlength="30" value="${esc(x.tel)}"></label><label class="fld" for="t-v">Véhicule<input type="text" id="t-v" name="vehicule" maxlength="60" value="${esc(x.vehicule)}"></label></div>
    <label class="fld" for="t-h">Habilitations / attestations<input type="text" id="t-h" name="habil" maxlength="300" value="${esc(x.habil)}" placeholder="Ex. fluides frigorigènes cat. I, PGN/PGP, habilitation BR"></label>
    <label class="fld" for="t-m">Adresse mail (facultatif)<input type="email" id="t-m" name="mail" maxlength="120" value="${esc(x.mail||'')}" placeholder="prenom.nom@gmail.com" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-   <label class="fld" for="t-r">Remarques<input type="text" id="t-r" name="remarques" maxlength="500" value="${esc(x.remarques)}"></label>`,
+   <label class="fld" for="t-r">Remarques<input type="text" id="t-r" name="remarques" maxlength="500" value="${esc(x.remarques)}" placeholder="Infos utiles au travail seulement"><span class="muted" style="font-size:12.5px">Pas de santé, d'arrêt maladie, de sanction ni de vie privée : visible par le bureau seulement, mais ce n'est pas un dossier du personnel.</span></label>`,
   async f=>{const o={nom:v(f,'nom'),prenom:v(f,'prenom'),nomFamille:v(f,'nomFamille'),equipeId:v(f,'equipeId'),poste:v(f,'poste'),tel:v(f,'tel'),mail:v(f,'mail').toLowerCase(),habil:v(f,'habil'),vehicule:v(f,'vehicule'),remarques:v(f,'remarques'),ordre:t?(t.ordre||0):Date.now()};
     if(!o.nom)return 'Indique le nom affiché.';if(o.mail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.mail))return 'Adresse mail invalide.';if(o.mail&&mailPris(o.mail,t?t.id:''))return 'Cette adresse mail est déjà utilisée.';if(o.tel&&telPris(o.tel,t?t.id:''))return 'Ce numéro est déjà sur la fiche d\'un autre technicien.';if(S.te.some(y=>y.nom===o.nom&&(!t||y.id!==t.id)))return 'Un autre technicien porte déjà ce nom affiché.';
     if(t&&t.exemple)o.exemple=true;
@@ -2028,7 +2057,7 @@ function texteHtml(texte,texteFr,langue){
   if(!texte)return '';
   if(S.owner&&texteFr&&langue&&langue!=='fr')return `<p class="obs" translate="no">${esc(texteFr)}</p><details class="orig"><summary>Traduit ${esc(deLangue(langue))} : voir le texte d'origine</summary><p translate="no">${esc(texte)}</p></details>`;
   return `<p class="obs" translate="no">${esc(texte)}</p>`;}
-const vocalHtml=v=>v&&v.fichier?`<div class="vocal"><button type="button" class="btn" data-vocal="${esc(v.fichier)}">▶ Écouter le message vocal${v.duree?' ('+v.duree+' s)':''}</button></div>`:'';
+const vocalHtml=v=>v&&v.fichier?`<div class="vocal"><button type="button" class="btn" data-vocal="${esc(v.fichier)}">▶ Écouter le message vocal${Number(v.duree)>0?' ('+Math.round(Number(v.duree))+' s)':''}</button></div>`:'';
 function reHtml(r){const d=new Date(r.le);const can=S.owner||r.par===S.uid;
   return `<div class="rp" style="--c:${r.statut==='Probleme'?'var(--bad)':r.statut==='Signaler'?'var(--warn)':'var(--ok)'}"><div class="rp-h"><b>${isNaN(d)?'':esc(d.toLocaleDateString('fr-FR')+' à '+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}))}</b><span>${esc(r.parNom||'')}</span>${tagRe(r.statut)}<span class="sp"></span>${can?`<button type="button" class="linkish" data-re-edit="${esc(r.id)}">Modifier</button>`:''}</div>
     ${texteHtml(r.texte,r.texteFr,r.langue)}${vocalHtml(r.vocal)}${photosHtml(r.photos)}</div>`;}
@@ -3199,7 +3228,7 @@ function peutPointer(i,t){const me=myTech();if(S.owner&&!S.apercu)return true;if
 const gpsOn=()=>!(S.reg&&S.reg.pointageGps===false);
 function position(){return new Promise(ok=>{if(!gpsOn()){ok({err:'off'});return;}if(!navigator.geolocation){ok({err:'indispo'});return;}let fini=false;
   const fin=v=>{if(fini)return;fini=true;clearTimeout(t);ok(v);};const t=setTimeout(()=>fin({err:'delai'}),12000);
-  try{navigator.geolocation.getCurrentPosition(p=>fin({lat:Math.round(p.coords.latitude*1e6)/1e6,lng:Math.round(p.coords.longitude*1e6)/1e6,prec:Math.round(p.coords.accuracy||0)}),
+  try{navigator.geolocation.getCurrentPosition(p=>fin({lat:Math.round(p.coords.latitude*1e4)/1e4,lng:Math.round(p.coords.longitude*1e4)/1e4,prec:Math.round(p.coords.accuracy||0)}),
     e=>fin({err:e&&e.code===1?'refus':'indispo'}),{enableHighAccuracy:true,timeout:10000,maximumAge:60000});}catch(x){fin({err:'indispo'});}});}
 
 async function envoyerPr(id,data){
@@ -3341,7 +3370,8 @@ function pointagesInter(i){
 }
 
 /* Onglet Heures (bureau) : pointages de la semaine, comparés aux heures des rapports */
-const lienGps=(g,bur)=>bur&&!g?'<span class="muted">saisi par le bureau</span>':g&&g.lat!=null?`<a href="https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lng}" target="_blank" rel="noopener">carte</a>${g.prec?` <span class="muted">±${g.prec} m</span>`:''}`:(g&&g.err==='refus'?'<span class="muted">position refusée</span>':g&&g.err==='off'?'':'<span class="muted">sans position</span>');
+const gpsN=x=>{const n=Number(x);return isFinite(n)?n:null;};
+const lienGps=(g,bur)=>bur&&!g?'<span class="muted">saisi par le bureau</span>':g&&gpsN(g.lat)!==null&&gpsN(g.lng)!==null?`<a href="https://www.google.com/maps/search/?api=1&query=${gpsN(g.lat)},${gpsN(g.lng)}" target="_blank" rel="noopener">carte</a>${gpsN(g.prec)?` <span class="muted">±${Math.round(gpsN(g.prec))} m</span>`:''}`:g&&g.gpsEfface?'<span class="muted">position effacée</span>':(g&&g.err==='refus'?'<span class="muted">position refusée</span>':g&&g.err==='off'?'':'<span class="muted">sans position</span>');
 const retard=(p,s)=>{if(!p[s+'Le']||!p.recuLe)return '';const ms=new Date(p.recuLe)-new Date(p[s+'Le']);return ms>20*60000?` <span class="muted">reçu à ${esc(hFr(hhmm(new Date(p.recuLe))))}</span>`:'';};
 function prSemaine(){const d0=iso(S.weekStart),d1=iso(addDays(S.weekStart,6));const f=S.filtre,fv=f.slice(2);
   return presences().filter(p=>p.date>=d0&&p.date<=d1).filter(p=>{const t=teById(p.techId);if(f[0]==='e')return t&&t.equipeId===fv;if(f[0]==='t')return p.techId===fv;return true;})
