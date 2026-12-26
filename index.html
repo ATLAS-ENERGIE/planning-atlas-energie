@@ -299,13 +299,27 @@ body{background:var(--paper)}
 @media (max-width:760px){
   .brand p{display:none}.brand h1{font-size:17px!important}
   .top .mark{width:42px!important;height:42px!important;border-radius:11px!important}
-  .tabs{position:fixed!important;left:0;right:0;bottom:0;z-index:40;justify-content:space-around;padding:2px 2px calc(4px + env(safe-area-inset-bottom))!important;border-top:1px solid var(--line);border-bottom:0!important;box-shadow:0 -2px 12px rgba(18,36,26,.10);overflow:visible!important}
-  .tab{flex:1 1 0;flex-direction:column;gap:3px!important;padding:7px 2px 5px!important;font-size:11.5px!important;line-height:1.1;white-space:normal!important;text-align:center;min-width:0;border-bottom:0!important;border-top:3px solid transparent}
-  .tab[aria-selected="true"]{border-top-color:#f6b52c!important;background:rgba(30,122,51,.07)}
-  .tab svg{width:25px;height:25px}
-  .tab .n{position:absolute;top:3px;left:calc(50% + 6px);margin:0!important}
-  body{padding-bottom:84px!important}
+  .tabs{position:fixed!important;left:0;right:0;bottom:0;z-index:40;display:flex;gap:0!important;padding:6px 4px calc(6px + env(safe-area-inset-bottom))!important;background:#fff!important;border-top:1px solid var(--line);border-bottom:0!important;box-shadow:0 -2px 14px rgba(18,36,26,.10);overflow:visible!important}
+  .tab{flex:1 1 0;min-width:0;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:4px!important;min-height:56px;padding:0 2px!important;font-size:12px!important;font-weight:600;line-height:16px;color:#5a6a60!important;border:0!important;background:none!important;white-space:nowrap!important;-webkit-tap-highlight-color:transparent}
+  .tab .ti{position:relative;display:flex;align-items:center;justify-content:center;width:56px;max-width:100%;height:32px;border-radius:16px;transition:background-color .15s}
+  .tab svg{width:24px;height:24px}
+  .tab .tl{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  .tab[aria-selected="true"]{color:#1e7a33!important}
+  .tab[aria-selected="true"] .ti{background:rgba(30,122,51,.14)}
+  .tab[aria-selected="true"] .tl{font-weight:700}
+  .tab .n{position:absolute;top:-3px;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;margin:0!important;border-radius:9px;font-size:11px;font-weight:700;line-height:18px;box-shadow:0 0 0 2px #fff}
+  .toast,#atlas-toast,#atlas-dem{bottom:calc(84px + env(safe-area-inset-bottom))!important}
+  body{padding-bottom:calc(84px + env(safe-area-inset-bottom))!important}
 }
+#tabsheet{position:fixed;inset:0;z-index:45;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(10,14,15,.42);animation:tsf .15s ease-out}
+#tabsheet .ts{background:#fff;border-radius:18px 18px 0 0;padding:8px 10px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.18);animation:tsu .2s ease-out}
+#tabsheet .ts-h{width:40px;height:4px;border-radius:2px;background:#cfd8d1;margin:4px auto 12px}
+#tabsheet .ts-i{display:flex;align-items:center;gap:14px;width:100%;min-height:56px;padding:8px 12px;border:0;border-radius:12px;background:none;font:inherit;font-size:16px;font-weight:600;color:var(--ink);text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#tabsheet .ts-i svg{width:24px;height:24px;flex:none;color:#1e7a33}
+#tabsheet .ts-i[aria-current="true"]{background:rgba(30,122,51,.10);color:#1e7a33}
+#tabsheet .ts-i .n{margin-left:auto;min-width:20px;padding:0 6px;border-radius:10px;background:var(--warn);color:#fff;font-size:12px;font-weight:700;line-height:20px;text-align:center}
+@keyframes tsu{from{transform:translateY(100%)}to{transform:none}}
+@keyframes tsf{from{opacity:0}to{opacity:1}}
 </style>
 </head>
 <body>
@@ -1088,6 +1102,26 @@ const ICO={moi:SVG('<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M1
   materiel:SVG('<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>')};
 function views(){const v=[];const me=myTech();if(me)v.push(['moi','Mon planning']);if(isST(me)){if(entsVus().length)v.push(['entretiens','Entretiens']);return v;}
   v.push(['semaine',S.owner?'Salariés':'Planning global']);if(S.owner)v.push(['soustraitants','Sous-traitants']);if(S.owner||entsVus().length)v.push(['entretiens','Entretiens']);v.push(['chantiers','Chantiers']);if(S.owner)v.push(['heures','Heures'],['materiel','Matériel'],['bureau','Bureau']);else if(me)v.push(['materiel','Matériel']);return v;}
+const ICO_PLUS=SVG('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>');
+const TAB_PRIO=['moi','semaine','chantiers','materiel','heures','entretiens','soustraitants','bureau'];
+S.tabPlus=[];
+function tabsHtml(vs,b){
+  if(!narrow())return vs.map(([k,l])=>`<button class="tab" role="tab" type="button" data-view="${k}" aria-selected="${k===S.view}">${ICO[k]||''}<span class="tl">${l}</span>${b[k]?`<span class="n">${b[k]}</span>`:''}</button>`).join('');
+  let bar=vs,plus=[];
+  if(vs.length>5){const top=TAB_PRIO.filter(k=>vs.some(v=>v[0]===k)).slice(0,4);bar=vs.filter(v=>top.indexOf(v[0])>=0);plus=vs.filter(v=>top.indexOf(v[0])<0);}
+  S.tabPlus=plus;const nb=bar.length+(plus.length?1:0);
+  const court=(k,l)=>k==='moi'?(nb>4?'Planning':'Mon planning'):(k==='semaine'&&!S.owner?'Équipes':l);
+  const un=(ico,l,sel,n,attr)=>`<button class="tab" role="tab" type="button" ${attr} aria-selected="${sel}" aria-label="${esc(l)}"><span class="ti">${ico}${n?`<span class="n">${n}</span>`:''}</span><span class="tl">${l}</span></button>`;
+  let h=bar.map(([k,l])=>un(ICO[k]||'',court(k,l),k===S.view,b[k],`data-view="${k}"`)).join('');
+  if(plus.length)h+=un(ICO_PLUS,'Plus',plus.some(v=>v[0]===S.view),plus.reduce((t,v)=>t+(b[v[0]]||0),0),'data-tabplus="1" aria-haspopup="dialog"');
+  S.tabBadges=b;return h;
+}
+function fermerTabSheet(){const x=document.getElementById('tabsheet');if(x)x.remove();}
+function ouvrirTabSheet(){fermerTabSheet();const b=S.tabBadges||{};const d=document.createElement('div');d.id='tabsheet';d.setAttribute('role','dialog');d.setAttribute('aria-label','Plus d\'onglets');
+  d.innerHTML=`<div class="ts"><div class="ts-h"></div>${S.tabPlus.map(([k,l])=>`<button class="ts-i" type="button" data-view="${k}" aria-current="${k===S.view}">${ICO[k]||''}<span>${l}</span>${b[k]?`<span class="n">${b[k]}</span>`:''}</button>`).join('')}</div>`;
+  d.addEventListener('click',ev=>{if(ev.target===d||ev.target.closest('[data-view]'))d.remove();});document.body.appendChild(d);}
+document.addEventListener('click',ev=>{if(ev.target.closest('[data-tabplus]'))ouvrirTabSheet();});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape')fermerTabSheet();});
 let raf=0;function render(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;draw();});}
 function apresDraw(){if(S.view==='chantiers'&&!S.chantier&&S.qch)filtrerChantiers();}
 function draw(){
@@ -1095,7 +1129,7 @@ function draw(){
   const vs=views();if(!vs.some(x=>x[0]===S.view))S.view=vs[0][0];
   const late=aFaire().length;
   const rem=S.owner?S.I.filter(i=>['apointer','probleme'].indexOf(etat(i))>=0).length:0;const nMat=nbMateriel();
-  $('#tabs').innerHTML=vs.map(([k,l])=>`<button class="tab" role="tab" type="button" data-view="${k}" aria-selected="${k===S.view}">${ICO[k]||''}<span class="tl">${l}</span>${k==='moi'&&late?`<span class="n">${late}</span>`:''}${k==='bureau'&&rem?`<span class="n">${rem}</span>`:''}${k==='materiel'&&nMat?`<span class="n">${nMat}</span>`:''}</button>`).join('');
+  $('#tabs').innerHTML=tabsHtml(vs,{moi:late,bureau:rem,materiel:nMat});
   const w=$('#who');w.hidden=!S.ready||!S.db;const t=myTech();
   $('#whoName').textContent=S.owner?'Bureau':(t?t.nom:'Choisir mon nom');
   w.style.setProperty('--c',S.owner?'var(--accent)':(t?eqColor(t.equipeId):'var(--muted)'));w.disabled=S.owner;
